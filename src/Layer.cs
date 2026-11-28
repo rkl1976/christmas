@@ -126,6 +126,10 @@ namespace JuleHygge
             if (lightsBmp != null) { lightsBmp.Dispose(); lightsBmp = null; }
             if (pileBmp != null) { pileBmp.Dispose(); pileBmp = null; }
             DisposeAutumn();
+            DisposeMuertos();
+            DisposeHalloween();
+            DisposeNytaar();
+            DisposeKarneval();
             foreach (var p in flakePens) p.Dispose();
             base.OnFormClosed(e);
         }
@@ -295,11 +299,14 @@ namespace JuleHygge
             if (paused) { paused = false; fullPresent = true; }
 
 
+            Petals = c.Muertos;
+            Confetti = c.Nytaar || c.Karneval;
+            CarnivalForm = c.Karneval ? c.Carnival : 0;
             UpdateSnow(dt);
             UpdateRain(dt);
             UpdatePlow(dt);
             UpdateNisser(dt);
-            if (IsPrimary && cfg.Snowman && !c.Autumn) UpdateBuild(dt);
+            if (IsPrimary && cfg.Snowman && c.Christmas) UpdateBuild(dt);
 
             // Clear what was drawn last frame. If that touched the lights strip, the strip must be redrawn.
             var cleared = prevDirty;
@@ -345,7 +352,7 @@ namespace JuleHygge
             int lower = Math.Min(1, (int)amount);
             float flakesWanted = baseCount[lower] + (baseCount[lower + 1] - baseCount[lower]) * (amount - lower);
             // (leaves are much bigger than flakes, so far fewer are needed)
-            if (c.Autumn) flakesWanted *= 0.2f;
+            if (c.Leaves) flakesWanted *= c.Nytaar || c.Karneval ? 0.4f : 0.2f;   // (confetti is smaller than a leaf: twice as many)
             float logicalArea = W * (float)H / (dpiScale * dpiScale);
             // Snow covers the whole screen also in power-save mode (like macOS); power-save only lowers the frame rate.
             // SnowIntensity makes the amount drift slowly between ~60% and ~140% of the chosen level.
@@ -457,9 +464,9 @@ namespace JuleHygge
             f.Rot = Rnd() * 6.28f;
             f.RotSpd = (Rnd() - 0.5f) * 2f;
             f.Catches = Rnd() < 0.5f;
-            if (c.Autumn)
+            if (c.Leaves)
             {
-                // a leaf: bigger, opaque, swaying wide and turning as it falls
+                // a leaf (or a petal): bigger, opaque, swaying wide and turning as it falls
                 f.R = (5 + depth * 7) * S;
                 f.Vy = (30 + depth * 40 + Rnd() * 20) * S * (c.EffectiveSnowLevel == 2 ? 1.4f : 1f);
                 f.Sway = (25 + Rnd() * 45) * S;
@@ -468,6 +475,14 @@ namespace JuleHygge
                 f.Crystal = false;
                 f.RotSpd = (Rnd() - 0.5f) * 5;
                 f.Kind = rnd.Next(LeafKinds);
+                if (c.Nytaar || c.Karneval)
+                {
+                    // confetti: smaller and lighter than a leaf, fluttering down slowly and turning fast
+                    f.R = (3.5f + depth * 4.5f) * S;
+                    f.Vy = (24 + depth * 30 + Rnd() * 16) * S * (c.EffectiveSnowLevel == 2 ? 1.4f : 1f);
+                    f.RotSpd = (Rnd() - 0.5f) * 9;
+                    f.Kind = rnd.Next(c.Karneval ? CarnivalKinds : ConfettiKinds);
+                }
             }
             return f;
         }
@@ -486,12 +501,48 @@ namespace JuleHygge
         const int LeafKinds = 25;
         static int[][] leafSprites;   // premultiplied ARGB, LeafPx x LeafPx: per colour an oval, then a maple
 
+        // What falls and piles up: autumn's leaves, or the marigold petals of the dead (set each frame from the theme).
+        // The petals' pictures are laid out as the leaves': per colour a petal, then (one in five) a whole flower head.
+        static bool Petals;
+        static int[][] petalSprites;   // see MakePetalSprites in LayerMuertos.cs
+
+        // New Year's confetti (LayerNytaar.cs), set the same way.
+        static bool Confetti;
+        // Carnival's (LayerKarneval.cs): 0 = none, else Controller.CarnivalRio or CarnivalRhein, whose confetti has a
+        // feather or a wrapped sweet for every six.
+        static int CarnivalForm;
+
         static int[] LeafSprite(int kind)
         {
-            if (leafSprites == null) leafSprites = MakeLeafSprites();
+            if (Confetti && CarnivalForm != 0)
+            {
+                kind = ((kind % CarnivalKinds) + CarnivalKinds) % CarnivalKinds;
+                if (CarnivalForm == Controller.CarnivalRhein)
+                {
+                    if (kamelleSprites == null) kamelleSprites = MakeCarnivalSprites(true);
+                    return kamelleSprites[kind];
+                }
+                if (carnivalSprites == null) carnivalSprites = MakeCarnivalSprites(false);
+                return carnivalSprites[kind];
+            }
+            if (Confetti)
+            {
+                if (confettiSprites == null) confettiSprites = MakeConfettiSprites();
+                return confettiSprites[((kind % ConfettiKinds) + ConfettiKinds) % ConfettiKinds];
+            }
             kind = ((kind % LeafKinds) + LeafKinds) % LeafKinds;
-            return leafSprites[(kind / 5) * 2 + (kind % 5 == 4 ? 1 : 0)];
+            int which = (kind / 5) * 2 + (kind % 5 == 4 ? 1 : 0);
+            if (Petals)
+            {
+                if (petalSprites == null) petalSprites = MakePetalSprites();
+                return petalSprites[which];
+            }
+            if (leafSprites == null) leafSprites = MakeLeafSprites();
+            return leafSprites[which];
         }
+
+        // The dark between the leaves (or petals) of a pile.
+        Color PileFillNow { get { return c.Muertos ? Color.FromArgb(245, 168, 72, 8) : c.Halloween ? Color.FromArgb(245, 96, 46, 20) : c.Nytaar ? Color.FromArgb(245, 92, 70, 120) : c.Karneval ? Color.FromArgb(245, 150, 60, 110) : PileFill; } }
 
         static int[][] MakeLeafSprites()
         {
@@ -657,7 +708,7 @@ namespace JuleHygge
                 pileDrawn = sum; pileAt = c.Time;
                 float gy = room;   // the ground's height in the picture
                 using (var pg = Graphics.FromImage(pileBmp))
-                using (var fill = new SolidBrush(PileFill))
+                using (var fill = new SolidBrush(PileFillNow))
                 {
                     pg.SmoothingMode = SmoothingMode.AntiAlias;
                     pg.Clear(Color.Transparent);
@@ -788,7 +839,7 @@ namespace JuleHygge
 
         void DrawSnow()
         {
-            if (c.Autumn) { DrawLeaves(); return; }
+            if (c.Leaves) { DrawLeaves(); return; }
             g.Flush(FlushIntention.Sync);
             foreach (var f in flakes)
             {
@@ -832,8 +883,8 @@ namespace JuleHygge
             var hs = new List<float>();
             var ds = new List<float>();
             // (in autumn the piles are leaves: the dark between them here, without an outline, and the leaves over it below)
-            bool autumn = c.Autumn;
-            using (var fill = new SolidBrush(autumn ? PileFill : Color.FromArgb(245, 248, 252, 255)))
+            bool autumn = c.Leaves;
+            using (var fill = new SolidBrush(autumn ? PileFillNow : Color.FromArgb(245, 248, 252, 255)))
             using (var line = new Pen(Color.FromArgb(autumn ? 0 : 110, 170, 200, 230), 1.2f * u))
             {
                 foreach (var l in c.LedgeList)
@@ -870,6 +921,10 @@ namespace JuleHygge
                 }
             }
             if (autumn) DrawLedgeLeaves();
+            if (c.Muertos) DrawLedgeCandles();
+            if (c.Halloween) DrawLedgeSpooks();
+            if (c.Nytaar) DrawLedgeParty();
+            if (c.Karneval) DrawLedgeCarnival();
         }
 
         // One stretch: the pile's top from left to right, then back along the drape hanging below the edge.
@@ -893,7 +948,7 @@ namespace JuleHygge
                 path.CloseFigure();
                 g.FillPath(fill, path);
             }
-            if (c.Autumn) return;   // a leaf pile has no outline
+            if (c.Leaves) return;   // a leaf pile has no outline
             g.DrawCurve(line, top, 0.5f);
             // a faint outline under the drape where it hangs down, for depth
             if (maxD > Ledge.U) g.DrawCurve(line, low, 0.5f);
@@ -901,7 +956,7 @@ namespace JuleHygge
 
         void DrawGround()
         {
-            if (c.Autumn) { DrawLeafPile(); return; }
+            if (c.Leaves) { DrawLeafPile(); return; }
             float max = 0;
             for (int i = 0; i < heap.Length; i++) if (heap[i] > max) max = heap[i];
             if (max < 0.5f) return;
@@ -927,10 +982,25 @@ namespace JuleHygge
             {
                 float x = sp.X - ox, y = sp.Y - oy;
                 if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-                float life = sp.Star ? Math.Min(1f, sp.Life) : sp.Life / sp.Max;
+                float life = sp.Star ? Math.Min(1f, sp.Life) : sp.Holds ? Math.Min(1f, sp.Life / 0.3f) : sp.Life / sp.Max;
                 int a = (int)(255 * life);
                 Color col = sp.Gold ? Color.FromArgb(a, 255, 220, 120) : Color.FromArgb(a, 255, 255, 255);
                 Mark(x - sp.Size * 1.6f, y - sp.Size * 1.6f, sp.Size * 3.2f, sp.Size * 3.2f);
+                if (sp.Colour > 0)
+                {
+                    // a rocket's spark in its burst's colour: a soft dot with a light middle
+                    Color own = ConfettiColours[(sp.Colour - 1) % ConfettiColours.Length];
+                    float r = sp.Size * 1.1f;
+                    using (var halo = new SolidBrush(Color.FromArgb(a * 110 / 255, own)))
+                    using (var body = new SolidBrush(Color.FromArgb(a, own)))
+                    using (var core = new SolidBrush(Color.FromArgb(a, (own.R + 255) / 2, (own.G + 255) / 2, (own.B + 255) / 2)))
+                    {
+                        g.FillEllipse(halo, x - r, y - r, 2 * r, 2 * r);
+                        g.FillEllipse(body, x - r * 0.6f, y - r * 0.6f, r * 1.2f, r * 1.2f);
+                        g.FillEllipse(core, x - r * 0.3f, y - r * 0.3f, r * 0.6f, r * 0.6f);
+                    }
+                    continue;
+                }
                 using (var b = new SolidBrush(col))
                 {
                     if (sp.Star) g.FillPolygon(b, StarPoints(x, y, sp.Size, sp.Size * 0.45f, sp.Life));
@@ -943,10 +1013,28 @@ namespace JuleHygge
                         g.DrawLine(p, x, y - sp.Size * 1.5f, x, y + sp.Size * 1.5f);
                     }
             }
-            if (!c.SantaActive) return;
+            // New Year's rockets on their way up: a bright point with a small cross (their tails are sparks)
+            foreach (var r in c.Rockets)
+            {
+                float x = r.X - ox, y = r.Y - oy, k = 7 * r.Scale;
+                if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+                Mark(x - k, y - k, 2 * k, 2 * k);
+                using (var b = new SolidBrush(Color.White))
+                using (var p = new Pen(Color.White, 1f))
+                {
+                    g.FillEllipse(b, x - k * 0.3f, y - k * 0.3f, k * 0.6f, k * 0.6f);
+                    g.DrawLine(p, x - k, y, x + k, y);
+                    g.DrawLine(p, x, y - k, x, y + k);
+                }
+            }
+            // (New Year's flyer is a volley of rockets: particles, no figure)
+            if (!c.SantaActive || c.Nytaar) return;
 
             float sc = c.SantaScale * 1.1f;
             float sx = c.SantaX - ox, sy = c.SantaY - oy;
+            // (carnival's is a truck that drives along the ground: it stands on this screen's own pile, wherever
+            // Santa's height would have put it)
+            if (c.Karneval) sy = groundY - HeapAt(Math.Max(0, Math.Min(W - 1, sx))) + S;
             if (sx < -330 * sc || sx > W + 330 * sc || sy < -150 * sc || sy > H + 150 * sc) return;
             Mark(sx - 330 * sc, sy - 135 * sc, 660 * sc, 195 * sc);
 
@@ -955,6 +1043,9 @@ namespace JuleHygge
             g.ScaleTransform(c.SantaDir * sc, sc);
             float t = c.SantaPhase;
             if (c.Autumn) { DrawGeese(t); g.Restore(st); return; }
+            if (c.Muertos) { DrawMonarchs(t); g.Restore(st); return; }
+            if (c.Halloween) { DrawWitch(t); g.Restore(st); return; }
+            if (c.Karneval) { DrawBandTruck(t); g.Restore(st); return; }
             g.RotateTransform((float)Math.Cos(c.SantaPhase * 0.9) * -4f * c.SantaDir);
 
             float[] rx = { 80, 140, 200, 260 };
@@ -1084,16 +1175,20 @@ namespace JuleHygge
         // grow one stage a day (SnowmanStage), here.
         void DrawSnowman()
         {
-            if (!c.Autumn) { DrawBuild(); return; }
+            if (c.Christmas) { DrawBuild(); return; }
             int stage = c.SnowmanStage;
             float x = W * 0.78f, y = groundY - HeapAt(x) + 3 * S;
             SnowmanPos = new PointF(ScreenBounds.X + x, ScreenBounds.Y + y);
-            Mark(x - 62 * S, y - 135 * S, 124 * S, 142 * S);
+            // (the glow of the lanterns on New Year's clock reaches a little wider than the other themes' figures)
+            // (and the feather fans of carnival's float wider still)
+            float half = c.Karneval ? 80 : c.Nytaar ? 72 : 62;
+            Mark(x - half * S, y - 135 * S, 2 * half * S, 142 * S);
 
             var st = g.Save();
             g.TranslateTransform(x, y);
             g.ScaleTransform(S, S);
-            DrawScarecrow(stage);
+            if (c.Muertos) DrawOfrenda(stage); else if (c.Halloween) DrawPumpkins(stage);
+            else if (c.Nytaar) DrawPartyClock(stage); else if (c.Karneval) DrawFloat(stage); else DrawScarecrow(stage);
             g.Restore(st);
         }
 
@@ -1152,9 +1247,64 @@ namespace JuleHygge
             {
                 float gy = groundY - HeapAt(plowX) + S;
                 float ph = PlowPileHeight;
-                if (c.Autumn)
+                if (c.Halloween)
                 {
-                    // the leaf collector: leaves whirl up around its nozzle and are left behind in the air for a moment
+                    if (ph > 5)
+                    {
+                        plowChunkAcc += dt * (c.GhostsBlow ? 16 : 10);
+                        while (plowChunkAcc >= 1)
+                        {
+                            plowChunkAcc -= 1;
+                            var b = new PlowBit();
+                            if (c.GhostsBlow)
+                            {
+                                // blown up and on ahead of the ghosts, to whirl away
+                                b.X = plowX + plowDir * (62 + Rnd() * 40) * sc;
+                                b.Y = gy - (2 + Rnd() * 16) * sc;
+                                b.VX = plowDir * (150 + Rnd() * 170) * S;
+                                b.VY = -(130 + Rnd() * 170) * S;
+                                b.Max = b.Life = 2.2f;
+                            }
+                            else
+                            {
+                                // swept up by the witch's broom, flying back over the cat into the cauldron
+                                b.X = plowX + plowDir * (92 + Rnd() * 14) * sc;
+                                b.Y = gy - (2 + Rnd() * 6) * sc;
+                                b.VX = -plowDir * (80 + Rnd() * 70) * S;
+                                b.VY = -(150 + Rnd() * 70) * S;
+                                b.Max = b.Life = 1.6f;
+                            }
+                            b.Size = (3.5f + Rnd() * 2.5f) * S;
+                            b.Kind = rnd.Next(1000);
+                            plowBits.Add(b);
+                        }
+                    }
+                }
+                else if (c.Muertos || c.Karneval)
+                {
+                    // the broom: petals are swept up and fly back over the donkey into the cart
+                    // (and carnival's street sweepers do the same with the confetti)
+                    if (ph > 5)
+                    {
+                        plowChunkAcc += dt * 10;
+                        while (plowChunkAcc >= 1)
+                        {
+                            plowChunkAcc -= 1;
+                            var b = new PlowBit();
+                            b.X = plowX + plowDir * (90 + Rnd() * 14) * sc;
+                            b.Y = gy - (2 + Rnd() * 6) * sc;
+                            b.VX = -plowDir * (70 + Rnd() * 70) * S;
+                            b.VY = -(150 + Rnd() * 70) * S;
+                            b.Max = b.Life = 1.6f;
+                            b.Size = (3 + Rnd() * 2) * S;
+                            b.Kind = rnd.Next(1000);
+                            plowBits.Add(b);
+                        }
+                    }
+                }
+                else if (c.Autumn || c.Nytaar)
+                {
+                    // the leaf collector (and New Year's street sweeper with its confetti): leaves whirl up around its nozzle and are left behind in the air for a moment
                     if (ph > 6)
                     {
                         plowChunkAcc += dt * 14;
@@ -1190,7 +1340,7 @@ namespace JuleHygge
                     }
                 }
                 plowSmokeTimer -= dt;
-                if (plowSmokeTimer <= 0)
+                if (plowSmokeTimer <= 0 && !c.Muertos && !c.Halloween && !c.Nytaar && !c.Karneval)   // (a donkey makes no smoke, nor do a witch or ghosts)
                 {
                     plowSmokeTimer = 0.2f;
                     var b = new PlowBit();
@@ -1240,7 +1390,7 @@ namespace JuleHygge
 
         void DrawPlow()
         {
-            bool autumn = c.Autumn;
+            bool autumn = c.Leaves;
             if (autumn && plowBits.Count > 0) DrawPlowLeaves();
             foreach (var b in plowBits)
             {
@@ -1260,6 +1410,10 @@ namespace JuleHygge
             var st = g.Save();
             g.TranslateTransform(plowX, gy);
             g.ScaleTransform(plowDir * sc, sc);
+            if (c.Muertos) { DrawPetalCart(ph); g.Restore(st); return; }
+            if (c.Halloween) { if (c.GhostsBlow) DrawGhostBlowers(ph); else DrawWitchSweeper(ph); g.Restore(st); return; }
+            if (c.Nytaar) { DrawSweeper(ph); g.Restore(st); return; }
+            if (c.Karneval) { DrawStreetSweepers(ph); g.Restore(st); return; }
             if (autumn) { DrawLeafCollector(ph); g.Restore(st); return; }
 
             Color orange = Color.FromArgb(235, 130, 20), orangeDark = Color.FromArgb(185, 95, 10);
@@ -1362,6 +1516,39 @@ namespace JuleHygge
 
         // Number of nisser above/below the chosen count right now (drifts by at most ±2).
         int nisseOffset;
+        // Places lent to (−) or borrowed from (+) the neighbouring screens. A nisse that walks over to the neighbour
+        // takes its place along: the old screen adds no new one for it, and the new screen sends nobody away.
+        // (Before, every crossing made a new nisse on the old screen while the new screen's surplus one was still
+        // walking out, uncounted: three screens with 12 chosen showed up to 25 on one of them.)
+        int nisseBalance;
+
+        // Nisser on their way over to the neighbour in that direction: decided, not handed over yet.
+        int NisserCrossing(float dir)
+        {
+            int k = 0;
+            foreach (var n in nisser) if (n.Crossing && n.Dir * dir > 0) k++;
+            return k;
+        }
+
+        // Whether one more nisse may walk in from a neighbour: at most one guest at a time, those on their way counted.
+        bool TakesGuest()
+        {
+            int coming = 0;
+            var left = c.Neighbor(this, -1); var right = c.Neighbor(this, 1);
+            if (left != null) coming += left.NisserCrossing(1);
+            if (right != null) coming += right.NisserCrossing(-1);
+            return nisseBalance + coming < 1;
+        }
+
+        // At an edge with a neighbouring screen, about half the nisser walk on over to it, as long as this screen has
+        // not already lent one, keeps at least one itself, and the neighbour has no guest already.
+        bool MayCross(float dir, int target)
+        {
+            var next = c.Neighbor(this, dir);
+            if (next == null || Rnd() >= 0.5f) return false;
+            int going = NisserCrossing(-1) + NisserCrossing(1);
+            return nisseBalance - going > -1 && target - going > 1 && next.TakesGuest();
+        }
         float nisseChangeTimer = 90;
 
         void UpdateNisser(float dt)
@@ -1379,7 +1566,9 @@ namespace JuleHygge
                 else if (Rnd() < 0.7f) nisseOffset += nisseOffset > 0 ? -1 : 1;
                 else nisseOffset = Math.Max(-2, Math.Min(2, nisseOffset + (nisseOffset > 0 ? 1 : -1)));
             }
-            int target = NisserOn ? Math.Max(1, cfg.NisseCount + nisseOffset) : 0;
+            // a lent or borrowed place is forgotten when there is no neighbour any more (or no nisser)
+            if (!NisserOn || (c.Neighbor(this, -1) == null && c.Neighbor(this, 1) == null)) nisseBalance = 0;
+            int target = NisserOn ? Math.Max(1, Math.Max(1, cfg.NisseCount + nisseOffset) + nisseBalance) : 0;
             int staying = 0;
             foreach (var n in nisser) if (!n.Leaving) staying++;
             if (staying < target)
@@ -1409,10 +1598,40 @@ namespace JuleHygge
                 }
             }
 
-            MeetNisser();
-            foreach (var n in nisser)
+            // New Year: in the last minutes before midnight the guests on the clock's screen gather round it, each at
+            // its own place to one side, and stay there (jumping when the Controller says so) until it is over.
+            bool gather = c.GatherAtClock && IsPrimary && !SnowmanPos.IsEmpty;
+            float clockX = SnowmanPos.X - ScreenBounds.X;
+            if (!gather) MeetNisser();
+            for (int place = 0; place < nisser.Count; place++)
             {
+                var n = nisser[place];
                 n.MeetCooldown = Math.Max(0, n.MeetCooldown - dt);
+                if (gather && n.Magic <= 0 && n.MeetTimer <= 0 && !n.Entering && !n.Leaving && !n.Crossing)
+                {
+                    float side = place % 2 == 0 ? -1 : 1;
+                    float slot = Math.Max(30 * S, Math.Min(W - 30 * S, clockX + side * (62 + (place / 2) * 24) * S));
+                    n.T += dt;
+                    if (n.T > 200 * (float)Math.PI) n.T -= 200 * (float)Math.PI;
+                    if (n.State == 2)
+                    {
+                        n.StateTimer -= dt;
+                        if (n.StateTimer <= 0) n.State = 1;
+                    }
+                    else if (Math.Abs(n.X - slot) > 4 * S)
+                    {
+                        n.State = 0;
+                        n.Dir = slot > n.X ? 1 : -1;
+                        n.X += n.Dir * n.Speed * 1.6f * dt;
+                        n.WalkPhase += dt * n.Speed * 1.6f / (4.5f * S);
+                    }
+                    else
+                    {
+                        n.State = 1;
+                        n.Dir = clockX > n.X ? 1 : -1;
+                    }
+                    continue;
+                }
                 if (n.Magic > 0)
                 {
                     // vanished by magic: it reappears on the other side of the children, walking on
@@ -1476,14 +1695,14 @@ namespace JuleHygge
                     if (n.Entering && n.X > 30 * S && n.X < W - 30 * S) n.Entering = false;
                     if (!n.Entering && !n.Leaving && !n.Crossing)
                     {
-                        // At an edge with a neighbouring screen, about half the nisser walk on over to it.
+                        // At an edge with a neighbouring screen, about half the nisser walk on over to it (see MayCross).
                         if (n.X < 30 * S)
                         {
-                            if (c.Neighbor(this, -1) != null && Rnd() < 0.5f) n.Crossing = true; else { n.X = 30 * S; n.Dir = 1; }
+                            if (MayCross(-1, target)) n.Crossing = true; else { n.X = 30 * S; n.Dir = 1; }
                         }
                         if (n.X > W - 30 * S)
                         {
-                            if (c.Neighbor(this, 1) != null && Rnd() < 0.5f) n.Crossing = true; else { n.X = W - 30 * S; n.Dir = -1; }
+                            if (MayCross(1, target)) n.Crossing = true; else { n.X = W - 30 * S; n.Dir = -1; }
                         }
                     }
                     // no stopping or turning while arriving, leaving or crossing to another screen
@@ -1513,7 +1732,12 @@ namespace JuleHygge
                 if (!(n.Leaving || n.Crossing) || (n.X >= -45 * S && n.X <= W + 45 * S)) continue;
                 nisser.RemoveAt(i);
                 var next = c.Neighbor(this, n.Dir);
-                if (next != null && NisserOn) next.ReceiveNisse(n, S);
+                if (next != null && NisserOn)
+                {
+                    // its place goes with it (not for one that was sent away: that one is on its way out)
+                    if (n.Crossing) { nisseBalance--; next.nisseBalance++; }
+                    next.ReceiveNisse(n, S);
+                }
             }
         }
 
@@ -1604,10 +1828,10 @@ namespace JuleHygge
         }
 
         // A nisse arriving from the neighbouring screen: it walks in at the matching edge, same clothes and direction.
+        // One that was sent away keeps walking, across this screen and out (it is not counted here).
         public void ReceiveNisse(Nisse n, float fromScale)
         {
             n.Crossing = false;
-            n.Leaving = false;
             n.Entering = true;
             n.State = 0;
             n.Speed = n.Speed / fromScale * S;
@@ -1621,12 +1845,18 @@ namespace JuleHygge
         {
             float sc = S * n.Size;
             float gy = groundY - HeapAt(n.X) + 2 * S;
-            Mark(n.X - 32 * sc, gy - 72 * sc, 64 * sc, 80 * sc);
+            // (carnival's flag bearer holds her flag higher and farther out than a nisse reaches)
+            if (c.Karneval) Mark(n.X - 38 * sc, gy - 84 * sc, 76 * sc, 92 * sc);
+            else Mark(n.X - 32 * sc, gy - 72 * sc, 64 * sc, 80 * sc);
 
             var st = g.Save();
             g.TranslateTransform(n.X, gy);
             g.ScaleTransform(n.Dir * sc, sc);
             if (c.Autumn) { DrawAnimal(n); g.Restore(st); return; }
+            if (c.Muertos) { DrawCalaca(n); g.Restore(st); return; }
+            if (c.Halloween) { DrawSpook(n); g.Restore(st); return; }
+            if (c.Nytaar) { DrawGuest(n); g.Restore(st); return; }
+            if (c.Karneval) { DrawReveller(n); g.Restore(st); return; }
             switch (c.WalkerFolk)
             {
                 case Folk.Alfer: DrawElf(n); g.Restore(st); return;
@@ -1765,9 +1995,14 @@ namespace JuleHygge
         void RenderLights(Graphics lg)
         {
             if (c.Autumn) { RenderGarland(lg); return; }
+            if (c.Muertos) { RenderPapelPicado(lg); return; }
+            if (c.Halloween) { RenderSpookGarland(lg); return; }
+            if (c.Nytaar) { RenderPartyGarland(lg); return; }
+            // carnival: a fringe with masks (or pennants and jester caps) behind the Christmas lights' own bulbs
+            if (c.Karneval) RenderCarnivalGarland(lg);
             float span = 230 * S, sag = 22 * S, top = 1;
             int perSpan = 4, idx = 0;
-            using (var wire = new Pen(Color.FromArgb(220, 25, 60, 35), 2f * S))
+            using (var wire = new Pen(c.Karneval ? Color.FromArgb(200, 40, 30, 36) : Color.FromArgb(220, 25, 60, 35), 2f * S))
             using (var socket = new SolidBrush(Color.FromArgb(255, 30, 70, 40)))
             {
                 for (float x0 = -span * 0.3f; x0 < W; x0 += span)

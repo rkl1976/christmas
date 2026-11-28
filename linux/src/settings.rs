@@ -36,19 +36,26 @@ pub struct Settings {
     pub sound_level: i32,
     /// Frames per second while the scene is calm: 12, 20, 30 or 60.
     pub frame_rate: i32,
-    /// 0 = jul, 1 = efterår (the autumn theme, as in the macOS and Windows versions). Key `Theme`.
+    /// 0 = jul, 1 = efterår, 2 = de dødes dag, 3 = halloween, 4 = nytår, 5 = karneval (as in the macOS and Windows
+    /// versions). Key `Theme`.
     pub theme: i32,
     /// Autumn's kite over the primary screen. Key `Kite`.
     pub kite: bool,
     /// Who the walkers are: 0 = automatic by language and region, else 1 nisser, 2 alfer, 3 Wichtel, 4 kabouters,
     /// 5 päkapikud (see `folk.rs`). Key `Folk`.
     pub folk: i32,
+    /// Which carnival the Karneval theme shows: 0 = automatic by language and region, 1 = Rio, 2 = the Rhineland
+    /// (see `folk::carnival_chosen`). Key `Carnival`.
+    pub carnival: i32,
     pub auto_update: bool,
     /// The version that ran last time, to announce an update.
     pub last_version: String,
     /// The menu's language: empty = automatic, or a code such as "en" (see `lang.rs`). Key `Language`.
     pub language: String,
     pub snowman_seen_stage: i32,
+    /// How long the ofrenda (De dødes dag) has been built on: a step for every hour the app runs with that theme.
+    /// Whole seconds in the file. Key `OfrendaSeconds`.
+    pub ofrenda_seconds: f64,
     pub calendar_year: i32,
     pub first_run: Option<NaiveDate>,
     pub last_door_notice: Option<NaiveDate>,
@@ -80,10 +87,12 @@ impl Default for Settings {
             theme: 0,
             kite: true,
             folk: 0,
+            carnival: 0,
             auto_update: true,
             last_version: String::new(),
             language: String::new(),
             snowman_seen_stage: 0,
+            ofrenda_seconds: 0.0,
             calendar_year: 0,
             first_run: None,
             last_door_notice: None,
@@ -151,9 +160,11 @@ impl Settings {
             plow_sound: b("PlowSound", def.plow_sound),
             sound_level: i("SoundLevel", def.sound_level).clamp(0, 2),
             frame_rate,
-            theme: i32::from(i("Theme", def.theme) == 1),
+            // (a theme this version does not have shows as Christmas)
+            theme: Some(i("Theme", def.theme)).filter(|t| (0..=5).contains(t)).unwrap_or(0),
             kite: b("Kite", def.kite),
             folk: i("Folk", def.folk).clamp(0, 5),
+            carnival: i("Carnival", def.carnival).clamp(0, 2),
             snow_level: i("SnowLevel", def.snow_level).clamp(0, 3),
             elf_count: i("NisseCount", def.elf_count).clamp(1, 12),
             power_save: i("PowerSave", def.power_save).clamp(0, 2),
@@ -161,6 +172,7 @@ impl Settings {
             last_version: d.get("LastVersion").cloned().unwrap_or_default(),
             language: d.get("Language").cloned().unwrap_or_default(),
             snowman_seen_stage: i("SnowmanSeenStage", 0),
+            ofrenda_seconds: i("OfrendaSeconds", 0).max(0) as f64,
             calendar_year: i("CalendarYear", 0),
             first_run: date("FirstRun"),
             last_door_notice: date("LastDoorNotice"),
@@ -199,10 +211,12 @@ impl Settings {
             format!("Theme={}", self.theme),
             format!("Kite={}", b(self.kite)),
             format!("Folk={}", self.folk),
+            format!("Carnival={}", self.carnival),
             format!("AutoUpdate={}", b(self.auto_update)),
             format!("LastVersion={}", self.last_version),
             format!("Language={}", self.language),
             format!("SnowmanSeenStage={}", self.snowman_seen_stage),
+            format!("OfrendaSeconds={}", self.ofrenda_seconds as i64),
             format!("CalendarYear={}", self.calendar_year),
             format!("FirstRun={}", ds(&self.first_run)),
             format!("LastDoorNotice={}", ds(&self.last_door_notice)),
@@ -234,6 +248,7 @@ impl Settings {
         self.theme = m.theme;
         self.kite = m.kite;
         self.folk = m.folk;
+        self.carnival = m.carnival;
         self.language = m.language.clone();
         self.lights = m.lights;
         self.all_screens = m.all_screens;
@@ -281,6 +296,7 @@ mod tests {
             theme: 1,
             kite: false,
             folk: 2,
+            carnival: 2,
             sound: true,
             last_version: "1.5.0".into(),
             language: "de".into(),
@@ -311,5 +327,13 @@ mod tests {
         assert_eq!(s.elf_count, 1);
         assert_eq!(s.opened_doors.iter().copied().collect::<Vec<_>>(), vec![1, 3]);
         assert_eq!(s.first_run, NaiveDate::from_ymd_opt(2026, 11, 1));
+    }
+
+    #[test]
+    fn a_theme_this_version_does_not_have_shows_as_christmas() {
+        assert_eq!(Settings::parse("Theme=5\nCarnival=2\n").theme, 5);
+        assert_eq!(Settings::parse("Theme=5\nCarnival=7\n").carnival, 2);
+        assert_eq!(Settings::parse("Theme=6\n").theme, 0);
+        assert_eq!(Settings::parse("Theme=-1\n").theme, 0);
     }
 }

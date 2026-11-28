@@ -75,6 +75,9 @@ final class NisseHat {
         var brow: CGPoint     // between the eyebrows
         var chin: CGPoint
         var roll: Double, yaw: Double, pitch: Double
+        /// The nose as Vision found it (nil when it did not): the top and the tip of its crest, and its breadth.
+        /// `noseUnder` is the point just under the nose, on the face (where the nose's base meets the upper lip).
+        var noseTop: CGPoint? = nil, noseTip: CGPoint? = nil, noseUnder: CGPoint? = nil, noseWide: Double? = nil
     }
 
     /// The person mask, read in output coordinates.
@@ -229,6 +232,13 @@ final class NisseHat {
         var chinV = 0.0
         /// the chin's sideways position from the head frame's origin
         var chinX = 0.0
+        /// The nose's crest (top and tip) in the head's frame, and the nose's breadth, steadied; nil until Vision
+        /// has found the nose on this head. For what stands on the nose (Halloween's witch nose).
+        var noseTop: CGPoint?, noseTip: CGPoint?, noseUnder: CGPoint?, noseWide: Double?
+        /// How far this person's nose tip stands out from the face, as a share of the nose's length: learned while
+        /// the head is turned or nodded enough to show it (a running average, each reading weighed by how well
+        /// the picture shows it; see `witchNose`).
+        var noseOutSum = 0.0, noseOutWeight = 0.0
         var fChin = OneEuro(minCutoff: 0.5, beta: 0.03), fChinX = OneEuro(minCutoff: 0.5, beta: 0.03)
         /// the outline's left and right edge at `samples` heights from `below·U` under the eyes to the crown
         var l: [Double], r: [Double]
@@ -237,6 +247,9 @@ final class NisseHat {
         /// The crown's height above the eye line as a share of the head's breadth, learned while the head is seen
         /// straight on (see `parts`); nil until then.
         var crownShare: Double?
+        /// The chin's depth below the eye line as a share of the head's breadth (negative), learned the same way:
+        /// while the head is seen straight on. For what must keep its size when the head turns (the pumpkin head).
+        var chinShare: Double?
         var sums = (cc: 0.0, cs: 0.0, ss: 0.0, bc: 0.0, bs: 0.0)
         // ---- steadying
         var fOrigin = [OneEuro(minCutoff: 0.9, beta: 0.03), OneEuro(minCutoff: 0.9, beta: 0.03)]
@@ -293,12 +306,51 @@ final class NisseHat {
         let (l, r) = a.x < b.x ? (a, b) : (b, a)
         let roll = o.roll.map { Double(rollSign) * $0.doubleValue } ?? Double(atan2(r.y - l.y, r.x - l.x))
         guard roll.isFinite else { return nil }
-        return Face(eye: eye, brow: brow, chin: chin, roll: roll, yaw: yaw, pitch: pitch)
+        var found = Face(eye: eye, brow: brow, chin: chin, roll: roll, yaw: yaw, pitch: pitch)
+        // the nose: its crest runs from between the eyes to the tip (taken by how far down the face each point
+        // is, whatever order Vision gives them in), and its breadth is the nose's outline across the face
+        let span = hypot(chin.x - eye.x, chin.y - eye.y)
+        if span > 1 {
+            let down = CGPoint(x: (chin.x - eye.x) / span, y: (chin.y - eye.y) / span)
+            func along(_ p: CGPoint) -> CGFloat { (p.x - eye.x) * down.x + (p.y - eye.y) * down.y }
+            func across(_ p: CGPoint) -> CGFloat { -(p.x - eye.x) * down.y + (p.y - eye.y) * down.x }
+            if let crest = lm.noseCrest, crest.pointCount >= 2 {
+                let c = pts(crest).filter { $0.x.isFinite && $0.y.isFinite }
+                if let top = c.min(by: { along($0) < along($1) }), let tip = c.max(by: { along($0) < along($1) }), along(tip) - along(top) > 2 {
+                    found.noseTop = top; found.noseTip = tip
+                }
+            }
+            if let nose = lm.nose, nose.pointCount >= 3 {
+                let outline = pts(nose).filter { $0.x.isFinite && $0.y.isFinite }
+                let n = outline.map(across)
+                if let lo = n.min(), let hi = n.max(), hi - lo > 2 { found.noseWide = Double(hi - lo) }
+                // under the nose: sideways the middle point of the outline (it runs from one nostril's wing along
+                // the nose's base to the other), in height the lowest points, which are steady (as Costume does)
+                if outline.count >= 3 {
+                    let lowest = outline.map(along).sorted(by: >).prefix(3)
+                    let deep = lowest.reduce(0, +) / CGFloat(lowest.count)
+                    let base = outline[outline.count / 2], move = deep - along(base)
+                    found.noseUnder = CGPoint(x: base.x + down.x * move, y: base.y + down.y * move)
+                }
+            }
+        }
+        return found
     }
 
     /// Feeds this frame's landmark results. `extent` is the camera image, `transform` the same aspect-fill transform
     /// the camera picture gets.
+    /// The camera's horizontal field of view in degrees. macOS does not tell an app its camera's (the capture
+    /// format's `videoFieldOfView` is iOS only), so this is an ordinary webcam's: an assumption about the camera,
+    /// not a measure. A camera that sees wider than this draws near things a little too small. With the
+    /// picture's width it gives the camera's distance in picture pixels
+    /// (`focal`), which is what decides how much larger a thing nearer the camera is drawn.
+    nonisolated(unsafe) static var fieldOfView = 70.0
+    private var pictureCentre = CGPoint.zero, focal = 0.0
+
     func update(_ observations: [VNFaceObservation], mask: CVPixelBuffer? = nil, extent: CGRect, transform: CGAffineTransform, dt: CGFloat) {
+        pictureCentre = CGPoint(x: extent.midX, y: extent.midY).applying(transform)
+        let scale = Double((transform.a * transform.a + transform.b * transform.b).squareRoot())
+        focal = Double(extent.width) / 2 / tan(Self.fieldOfView / 2 * .pi / 180) * scale
         let faces = observations.prefix(3).compactMap { Self.face($0, extent: extent, transform: transform) }
         guard let mask else { feed(faces, mask: nil, dt: Double(dt)); return }
         CVPixelBufferLockBaseAddress(mask, .readOnly)
@@ -313,6 +365,23 @@ final class NisseHat {
     func feed(_ faces: [Face], mask: MaskReader?, dt: Double) {
         for t in tracks { t.fresh = false }
         if let mask { for f in faces { measure(f, mask, dt) } }
+        // the nose, into the frame of the head it belongs to (the head measured nearest this face's eyes)
+        for f in faces {
+            guard let top = f.noseTop, let tip = f.noseTip,
+                  let t = tracks.filter({ $0.fresh }).min(by: { hypot($0.seen.x - f.eye.x, $0.seen.y - f.eye.y) < hypot($1.seen.x - f.eye.x, $1.seen.y - f.eye.y) }),
+                  hypot(t.seen.x - f.eye.x, t.seen.y - f.eye.y) < CGFloat(2 * t.U) else { continue }
+            let cr = CGFloat(cos(t.roll)), sr = CGFloat(sin(t.roll))
+            func inHead(_ p: CGPoint) -> CGPoint {
+                let dx = p.x - t.origin.x, dy = p.y - t.origin.y
+                return CGPoint(x: cr * dx + sr * dy, y: -sr * dx + cr * dy)
+            }
+            // (steadied a little: the landmarks tremble from picture to picture)
+            let k = CGFloat(min(1, dt * 10))
+            func toward(_ old: CGPoint?, _ new: CGPoint) -> CGPoint { old.map { CGPoint(x: $0.x + (new.x - $0.x) * k, y: $0.y + (new.y - $0.y) * k) } ?? new }
+            t.noseTop = toward(t.noseTop, inHead(top)); t.noseTip = toward(t.noseTip, inHead(tip))
+            if let u = f.noseUnder { t.noseUnder = toward(t.noseUnder, inHead(u)) }
+            if let w = f.noseWide { t.noseWide = t.noseWide.map { $0 + (w - $0) * Double(k) } ?? w }
+        }
         // A value that is not a number would stay in the steadying for ever and make the head unrecognisable in
         // every later frame (live 2026-11-17: the hat then started over about once a second). Such a head is
         // dropped, and the log says which value it was.
@@ -590,7 +659,8 @@ final class NisseHat {
 
     /// The last crown share learned from any head (see `parts`).
     private var crownShareSeen: Double?
-    private enum Item { case quad([V], CGColor), ball(V, Double, Double), disc(V, Double, CGColor) }
+    private var chinShareSeen: Double?
+    private enum Item { case quad([V], CGColor), ball(V, Double, Double), disc(V, Double, CGColor), flower(V, Double, Int, Double) }
     private static let light = simd_normalize(V(-0.45, 0.6, 0.7))
 
     /// Everything the hat is made of, in the head's frame (pixels; x along the eye line, y up the head, z toward the
@@ -608,6 +678,11 @@ final class NisseHat {
             let s = t.crownV / U
             t.crownShare = t.crownShare.map { $0 + (s - $0) * 0.05 } ?? s
             crownShareSeen = t.crownShare
+            if t.chinV < -0.5 * U {
+                let c = t.chinV / U
+                t.chinShare = t.chinShare.map { $0 + (c - $0) * 0.05 } ?? c
+                chinShareSeen = t.chinShare
+            }
         }
         let vc = g.centre.y, vLow = -Self.below * U
         // (a head that is found again after a quick move starts as a new one: until it has been seen straight
@@ -619,6 +694,14 @@ final class NisseHat {
         let lightH = V(Self.light.x * cr + Self.light.y * sr, -Self.light.x * sr + Self.light.y * cr, Self.light.z)
         let halfway = simd_normalize(lightH + V(0, 0, 1))
         var back: [(Double, Item)] = [], front: [(Double, Item)] = []
+        if CameraCostume.muertos { return flowerCrown(t, g, lightH) }
+        if CameraCostume.halloween {
+            // (the pumpkin head is drawn first, so the witch's hat sits on it)
+            if CameraCostume.pumpkinHead { front += pumpkinHead(t, g, top: top, lightH: lightH) }
+            if !CameraCostume.witchHat { return (back, front, g.centre) }
+            // (the witch's hat comes with her nose)
+            front += witchNose(t, g, lightH: lightH)
+        }
 
         // ---- the cloth: the smallest shape without a waist around the brim, the measured outline above it, and the tip
         let mg = Self.cloth * U
@@ -633,7 +716,7 @@ final class NisseHat {
         // (a sou'wester's crown is low and round: two more points beside the top one keep it from ending in a peak)
         if CameraCostume.autumn { pts.append(P2(t.crownX - 0.38 * U, top + mg * 0.8)); pts.append(P2(t.crownX + 0.38 * U, top + mg * 0.8)) }
         // (the folk's look: the tip's length and bend, the cloth, what is round the brow and at the tip)
-        let look = CameraLook.of(CameraCostume.folk)
+        let look = CameraCostume.look
         let free = Self.free * look.free, bendBy = Self.bend * look.bend
         let L = free * U
         // Autumn's hat is a sou'wester: the same cloth on the measured head, but closed in a dome over the crown
@@ -661,14 +744,32 @@ final class NisseHat {
         }
         func depthOnAxis(_ v: Double) -> Double { (v - vc) * Y.z / Y.y }
         var Qb = V(0, 0, 0)
-        if !autumn {
+        // (the paper cone has no bend, and needs nothing from the outline above the brim)
+        if !autumn && !look.cone {
             guard let (bl, br) = Self.row(poly, vBend) else { return nil }
             Qb = V((bl + br) / 2, vBend, depthOnAxis(vBend))
         }
 
         let M = 38, segs = 36
         var rings: [[V]] = [], centres: [V] = []
-        for j in 0...M {
+        // A stiff paper hat is a true cone: it stands on the band's own ring and points along that ring's axis, so
+        // it tilts, turns and nods with the band as one thing. (Built like the cloth, from level rows of the
+        // outline, it stood upright in the picture while its band tilted with the head: REL, live, 2026-11-25.)
+        let coneTip: V = g.centre + g.N * ((top - vc) + L)
+        if look.cone {
+            let base = (0..<segs).map { i -> V in
+                let ph = Double(i) / Double(segs) * 2 * .pi, sp = sin(ph), cp = cos(ph)
+                let nrm: V = simd_normalize((k * sp) * X + cp * g.B)
+                let onRing: V = g.centre + (g.a * sp) * X + (g.a * k * cp) * g.B
+                return onRing + nrm * (rf * 0.85)
+            }
+            for j in 0...M {
+                let w = Double(j) / Double(M) * 0.985
+                rings.append(base.map { $0 + (coneTip - $0) * w })
+                centres.append(g.centre + (coneTip - g.centre) * w)
+            }
+        }
+        for j in 0...M where !look.cone {
             let v = vc + Double(j) / Double(M) * 0.97 * (apex.y - vc)
             guard let (l, r) = Self.row(poly, v) else { continue }
             let h = (r - l) / 2
@@ -714,10 +815,14 @@ final class NisseHat {
                 if nrm.z < -0.02 { continue }   // faces away from the camera
                 let diffuse = max(0, simd_dot(nrm, lightH)), spec = pow(max(0, simd_dot(nrm, halfway)), 16) * 0.22
                 let shade = 0.32 + 0.68 * diffuse
+                // (a striped hat: two bands round its upper half in the second colour. Stripes running up the hat
+                // were tried first, then three bands; REL 2026-11-25: rings work better, and two are enough)
+                let part = j * 7 / (rings.count - 1)
+                let cloth = part == 3 || part == 5 ? (look.stripe ?? look.cloth) : look.cloth
                 let col = autumn
                     ? CGColor(srgbRed: min(1, 0.97 * shade + spec), green: min(1, 0.77 * shade + spec), blue: min(1, 0.08 * shade + spec * 0.8), alpha: 1)
-                    : CGColor(srgbRed: min(1, look.cloth.r * shade + spec), green: min(1, look.cloth.g * shade + spec * 0.9),
-                              blue: min(1, look.cloth.b * shade + spec * 0.9), alpha: 1)
+                    : CGColor(srgbRed: min(1, cloth.r * shade + spec), green: min(1, cloth.g * shade + spec * 0.9),
+                              blue: min(1, cloth.b * shade + spec * 0.9), alpha: 1)
                 front.append((m.z, .quad(q, col)))
             }
         }
@@ -758,8 +863,41 @@ final class NisseHat {
             }
             return (back, front, centres.last ?? g.centre)
         }
+        if CameraCostume.halloween {
+            // ---- the witch hat's brim: a wide flat ring round the head just under the band, turned up a little
+            // over the forehead (so it never comes down over the eyes). Black like the cloth; where its underside
+            // shows it is in shade.
+            let n = 48
+            func edge(_ i: Int) -> (inner: V, outer: V, out: V) {
+                let ph = Double(i) / Double(n) * 2 * .pi, sp = sin(ph), cp = cos(ph)
+                let out: V = simd_normalize((k * sp) * X + cp * g.B)
+                let inner: V = g.centre + (g.a * sp) * X + (g.a * k * cp) * g.B + out * (rf * 0.9) - g.N * (rf * 1.2)
+                let w = U * 0.52
+                let rise = cp > 0 ? 0.3 * cp : 0.08 * cp
+                return (inner, inner + out * w + g.N * (w * rise), out)
+            }
+            for i in 0..<n {
+                let a = edge(i), b = edge(i + 1)
+                let q = [a.inner, b.inner, b.outer, a.outer]
+                let m = (q[0] + q[1] + q[2] + q[3]) / 4
+                var nrm = simd_cross(q[1] - q[0], q[3] - q[0])
+                let len = simd_length(nrm)
+                if len < 1e-9 { continue }
+                nrm /= len
+                if simd_dot(nrm, g.N) < 0 { nrm = -nrm }
+                let under = nrm.z < 0
+                if under { nrm = -nrm }
+                let shade = (under ? 0.35 : 0.55) + 0.45 * max(0, simd_dot(nrm, lightH))
+                let col = CGColor(srgbRed: min(1, look.cloth.r * shade + 0.02), green: min(1, look.cloth.g * shade + 0.02),
+                                  blue: min(1, look.cloth.b * shade + 0.03), alpha: 1)
+                let facing = (a.out + b.out).z
+                // (in front of the band's lowest edge, so the brim is not cut by it)
+                if facing >= 0 { front.append((2e6 + m.z, .quad(q, col))) }
+                else if m.y >= vLow { back.append((m.z, .quad(q, col))) }
+            }
+        }
         // at the tip: the nisse's pompom, the elf's bell, or nothing
-        let tip = Qb + bent(1)
+        let tip = look.cone ? coneTip : Qb + bent(1)
         switch look.tip {
         case .pompom: front.append((tip.z + Self.pompom * U, .ball(tip, Self.pompom * U, 0.9)))
         case .bell: front.append((tip.z + Self.pompom * U, .disc(tip, Self.pompom * U * 0.8, CGColor(srgbRed: 0.92, green: 0.76, blue: 0.27, alpha: 1))))
@@ -833,12 +971,367 @@ final class NisseHat {
         return (back, front, tip)
     }
 
+    /// The witch's nose that goes with her hat: big, green and hooked, with a wart, built on the person's own nose.
+    ///
+    /// **The real nose first, in three dimensions.** Vision gives three points in the picture: the nose's root
+    /// between the eyes, the point under the nose, and the tip. The first two lie on the face; the tip does not:
+    /// it stands out from the face along the head's forward axis, so in the picture it is pushed sideways when the
+    /// head is turned and up or down when it nods. Taking the tip for a point on the face put the whole nose off
+    /// to that side (REL, 2026-11-24). So the nose is rebuilt from the head's own axes as the camera sees them
+    /// (X, Y up the head, Z forward, each foreshortened by the head's turn and nod):
+    ///   under − root = −h·Y          gives the nose's length down the face, h;
+    ///   tip − under  = a·Y + d·Z     gives how far the tip stands out, d (and how far above the nose's base, a).
+    /// Seen straight on, Z has no length in the picture and d cannot be read off it; it is then taken as an
+    /// ordinary share of the nose's own length (it hardly shows from that side anyway), and the measured value
+    /// takes over as the head turns.
+    ///
+    /// **The witch's nose on it.** Where it meets the face it is the real nose's footprint: from a little under
+    /// the root to the point under the nose, narrow at the bridge and broad at the nostrils, lying in the face's
+    /// own plane (so the head's nod shortens it as it does the face). From there it draws together to a tip
+    /// beyond the real one, out along Z and hooking down. What lies nearer the camera is drawn larger and further
+    /// from the picture's middle, as the camera sees it (`focal`). All sizes are the head's and the nose's own.
+    private func witchNose(_ t: Track, _ g: Ring, lightH: V) -> [(Double, Item)] {
+        let U = t.U, X = g.X, Y = g.Y, Z = g.Z
+        let zf = g.a * t.depth * 0.86   // the face's surface at the nose, from the head's axis
+        // until a nose has been seen: an ordinary one on the head's middle line
+        var root = V(g.centre.x, 0, zf) - Y * (0.06 * U)
+        var h = 0.62 * U, d = 0.30 * U, a = 0.08 * U
+        var under = root - Y * h
+        var acrossHalf = 0.20 * U
+        if let r2 = t.noseTop, let u2 = t.noseUnder, let p2 = t.noseTip {
+            let yy = Y.x * Y.x + Y.y * Y.y
+            let ux = Double(u2.x - r2.x), uy = Double(u2.y - r2.y)
+            let measured = -(ux * Y.x + uy * Y.y) / max(0.05, yy)
+            if measured > 0.2 * U && measured < 1.4 * U {
+                h = measured
+                root = V(Double(r2.x), Double(r2.y), zf)
+                under = V(Double(u2.x), Double(u2.y), zf - Y.z * h)
+                // the tip against the point under the nose, split along Y and Z as they lie in the picture
+                let px = Double(p2.x - u2.x), py = Double(p2.y - u2.y)
+                let det = Y.x * Z.y - Y.y * Z.x
+                // One picture's reading is shaky unless the head is well turned (the tip's sideways shift is then
+                // only a few pixels, and the landmarks tremble by as much), and a nose does not change: so the
+                // share is learned over time, each reading weighed by how clearly the picture shows it, starting
+                // from an ordinary nose's.
+                if abs(det) > 0.12 {
+                    let reading = min(1.1, max(0.15, (Y.x * py - Y.y * px) / det / h)), weight = det * det
+                    t.noseOutSum = t.noseOutSum * 0.995 + reading * weight
+                    t.noseOutWeight = t.noseOutWeight * 0.995 + weight
+                }
+                let ordinary = 0.5, trust = 0.08
+                d = h * (ordinary * trust + t.noseOutSum) / (trust + t.noseOutWeight)
+                a = min(0.5 * h, max(-0.1 * h, ((px - d * Z.x) * Y.x + (py - d * Z.y) * Y.y) / max(0.05, yy)))
+            }
+            if let wide = t.noseWide { acrossHalf = min(0.34 * U, max(0.15 * U, wide / 2 * 1.15)) }
+        }
+        let realTip = under + Y * a + Z * d
+        // the footprint on the face, and the witch's tip beyond the real one
+        let down = simd_normalize(under - root)
+        let foot = root + (under - root) * 0.56, alongHalf = 0.5 * h
+        let tipR = 0.07 * U
+        let point = realTip + Z * (0.55 * U) + down * (0.24 * U)
+        // the camera's view: the picture's middle in the head's frame, and the distance in the picture's own pixels
+        let cr = cos(t.roll), sr = sin(t.roll)
+        let dx = Double(pictureCentre.x - t.origin.x), dy = Double(pictureCentre.y - t.origin.y)
+        let mid = (x: cr * dx + sr * dy, y: -sr * dx + cr * dy)
+        func grown(_ z: Double) -> Double { focal > 100 ? min(1.8, max(0.7, focal / max(1, focal - (z - zf)))) : 1 }
+        func seen(_ p: V) -> V {
+            let k = grown(p.z)
+            return V(mid.x + (p.x - mid.x) * k, mid.y + (p.y - mid.y) * k, p.z)
+        }
+        let steps = 14, round = 24
+        func centre(_ s: Double) -> V { foot + (point - foot) * s }
+        func radii(_ s: Double) -> (across: Double, along: Double) {
+            (tipR + (acrossHalf - tipR) * pow(1 - s, 0.85), tipR + (alongHalf - tipR) * pow(1 - s, 0.95))
+        }
+        func ring(_ j: Int) -> [V] {
+            let s = Double(j) / Double(steps), (ra, rb) = radii(s), c = centre(s)
+            return (0..<round).map { i in
+                let ang = Double(i) / Double(round) * 2 * .pi, upper = max(0, sin(ang))
+                // narrow toward the bridge where it lies on the face, and a hump on the ridge on the way out
+                let across = ra * cos(ang) * (1 - 0.55 * (1 - s) * upper)
+                let up = rb * sin(ang) + 0.08 * U * sin(.pi * s) * upper
+                return seen(c + X * across - down * up)
+            }
+        }
+        var out: [(Double, Item)] = []
+        var near = ring(0)
+        for j in 0..<steps {
+            let far = ring(j + 1), inside = (seen(centre(Double(j) / Double(steps))) + seen(centre(Double(j + 1) / Double(steps)))) / 2
+            for i in 0..<round {
+                let i1 = (i + 1) % round
+                let q = [near[i], near[i1], far[i1], far[i]]
+                let m = (q[0] + q[1] + q[2] + q[3]) / 4
+                var nrm = simd_cross(q[1] - q[0], q[3] - q[0])
+                let len = simd_length(nrm)
+                if len < 1e-9 { continue }
+                nrm /= len
+                if simd_dot(nrm, m - inside) < 0 { nrm = -nrm }
+                if nrm.z < -0.05 { continue }
+                let shade = 0.42 + 0.58 * max(0, simd_dot(nrm, lightH))
+                out.append((1.5e6 + m.z, .quad(q, CGColor(srgbRed: 0.46 * shade, green: 0.66 * shade, blue: 0.32 * shade, alpha: 1))))
+            }
+            near = far
+        }
+        // the rounded tip, the two nostrils under it, and a wart on the ridge
+        let end = seen(point)
+        out.append((1.5e6 + end.z + U, .disc(end, tipR * 1.15 * grown(end.z), CGColor(srgbRed: 0.42, green: 0.62, blue: 0.29, alpha: 1))))
+        if Y.z < 0.25 {   // (only where the underside is turned toward the camera at all)
+            let (ra, rb) = radii(0.55)
+            for side in [-1.0, 1.0] {
+                let nostril = seen(centre(0.55) + X * (side * ra * 0.55) + down * (rb * 0.93))
+                out.append((1.5e6 + nostril.z + U, .disc(nostril, U * 0.035 * grown(nostril.z), CGColor(srgbRed: 0.20, green: 0.32, blue: 0.14, alpha: 1))))
+            }
+        }
+        let (wa, wb) = radii(0.5)
+        let wart = seen(centre(0.5) - down * ((wb + 0.08 * U) * 0.92) + X * (wa * 0.3))
+        out.append((1.5e6 + wart.z + U, .disc(wart, U * 0.05 * grown(wart.z), CGColor(srgbRed: 0.30, green: 0.46, blue: 0.20, alpha: 1))))
+        // (for looking at the measurement in the replay: root, under and where the tip was worked out to be)
+        if ProcessInfo.processInfo.environment["HUE_NAESE_MAAL"] != nil {
+            for (p, col) in [(root, CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)), (under, CGColor(srgbRed: 0, green: 0.4, blue: 1, alpha: 1)),
+                             (realTip, CGColor(srgbRed: 1, green: 1, blue: 0, alpha: 1))] {
+                out.append((3e6, .disc(V(p.x, p.y, p.z), 3, col)))
+            }
+            print(String(format: "næse: drej %.2f nik %.2f | længde %.2f U, ud %.2f U (%.2f af længden, vægt %.2f), spids %.2f over bunden | Y %.2f,%.2f Z %.2f,%.2f",
+                         t.yaw, t.pitch, h / U, d / U, d / h, t.noseOutWeight, a / h, Y.x, Y.y, Z.x, Z.y))
+        }
+        return out
+    }
+
+    /// Halloween's pumpkin head: the person's whole head as a carved jack-o'-lantern with a candle burning inside.
+    /// It is a ribbed ball round the measured head (from under the chin to over the crown, a little wider than the
+    /// head's greatest breadth), turned and nodded with the head's own axes, so the face it has cut in it (two
+    /// triangular eyes, a nose and a grin with teeth) looks the way the person looks. Everything is in units of
+    /// the head's own measures. Returned as parts in front of the head, to be drawn before the hat.
+    private func pumpkinHead(_ t: Track, _ g: Ring, top: Double, lightH: V) -> [(Double, Item)] {
+        let U = t.U, X = g.X, Y = g.Y, Z = g.Z
+        // A pumpkin keeps its size when the head turns, but the head's measures in the picture do not: the chin is a
+        // landmark of the face analysis, which sits up on the jaw when the head is seen from the side, and the crown
+        // reads low there too. Built on those two in every frame, the ball shrank by a third at a turn of 50°, and
+        // jaw and nose stood out of it (REL 2026-11-25: "drawn in front of my head, not round it"). So its height
+        // is the head's own, crown to chin, learned as shares of the head's breadth while it is seen straight on
+        // (until then: what is measured now, but never less than an ordinary head).
+        let crownS = t.crownShare ?? crownShareSeen ?? max(top / U, 1.2)
+        let chinS = t.chinShare ?? chinShareSeen ?? min(t.chinV / U, -1.4)
+        let tall = (crownS - chinS) * U
+        // (a pumpkin is broader than it is tall)
+        var ry = tall / 2 * 1.08, rx = max(max(g.widest, U) * 1.3, ry * 1.12)
+        // ... and never smaller than the head as it is in the picture now: wider than the outline at its widest
+        // (turned, that is the head's depth), and reaching below the chin where the chin is measured lower
+        var across = 0.0
+        let from = min(0, g.centre.y)
+        for i in 0...16 {
+            let (l, r) = Self.outline(t, at: from + (t.crownV - from) * Double(i) / 19)
+            across = max(across, (r - l) / 2)
+        }
+        rx = max(rx, across * 1.1)
+        let chin = min(top - tall, t.chinV)
+        ry = max(ry, (top - chin) / 2 * 1.08)
+        var centre = V(g.centre.x, (top + chin) / 2, 0)
+        // Where it sits: round everything that is known of the head in this frame at once. That is the outline
+        // on both sides from a little under the eyes to the crown (turned, one side is the back of the head with its
+        // hair), the top, the chin, and the face's front: the point under the nose and the nose's tip, the tip
+        // taken a little further out the way the head faces. The ball is put at the middle of the smallest ball
+        // of its own shape that holds all of them, and grows only if that one is larger than the size learned.
+        // (Moved toward nose and chin alone, the back of the head came out of it on the other side: REL, live,
+        // 2026-11-25.)
+        var hold: [P2] = [P2(centre.x, top), P2(t.chinX, chin - 0.08 * U), P2(centre.x, chin)]
+        // (the outline from half a head's breadth under the eyes and up: lower down it is neck, collar and
+        // shoulders, and with those in it the ball grew down over the chest)
+        let low = -0.5 * U
+        for i in 0...20 {
+            let v = low + (t.crownV - low) * Double(i) / 20
+            let (l, r) = Self.outline(t, at: v)
+            hold.append(P2(l, v)); hold.append(P2(r, v))
+        }
+        if let p = t.noseUnder { hold.append(P2(Double(p.x), Double(p.y))) }
+        if let p = t.noseTip { hold.append(P2(Double(p.x) + Z.x * 0.3 * U, Double(p.y) + Z.y * 0.3 * U)) }
+        // (the smallest enclosing circle, in units of the ball's own half-axes: step toward the farthest point,
+        // each step shorter than the last)
+        let unit = P2(rx, ry)
+        var mid = P2(centre.x, centre.y) / unit
+        var reach = 0.0
+        for n in 1...120 {
+            var far = mid
+            reach = 0
+            for p in hold { let d = simd_length(p / unit - mid); if d > reach { reach = d; far = p / unit } }
+            if n < 120 { mid += (far - mid) / Double(n + 1) }
+        }
+        centre.x = mid.x * rx; centre.y = mid.y * ry
+        let grow = max(1, reach * 1.05)
+        rx *= grow; ry *= grow
+        let rz = rx * 0.95
+        // (HUE_GRAESKAR_MAAL=1 prints what the ball is built from and draws it half see-through in the replay, so
+        // the head inside it can be seen)
+        let see = ProcessInfo.processInfo.environment["HUE_GRAESKAR_MAAL"] != nil
+        if see {
+            print(String(format: "græskar: U %.0f bredest %.0f, omrids nu %.0f | isse målt %.0f, brugt %.0f | hage målt %.0f, brugt %.0f | andele isse %.2f hage %.2f | rx %.0f ry %.0f | drej %.2f nik %.2f",
+                         U, g.widest, across, t.crownV, top, t.chinV, chin, crownS, chinS, rx, ry, t.yaw, t.pitch))
+        }
+        let lobes = 5.0
+        func point(_ ph: Double, _ th: Double, _ lift: Double) -> V {
+            // the ribs: the ball swells between the grooves that run from the stalk down
+            let swell = (0.93 + 0.07 * abs(cos(lobes * ph))) * lift
+            let side: V = (rx * swell * sin(ph) * cos(th)) * X, up: V = (ry * sin(th)) * Y, fore: V = (rz * swell * cos(ph) * cos(th)) * Z
+            return centre + side + up + fore
+        }
+        var out: [(Double, Item)] = []
+        let around = 72, up = 30
+        for j in 0..<up {
+            let t0 = -Double.pi / 2 + Double.pi * Double(j) / Double(up), t1 = -Double.pi / 2 + Double.pi * Double(j + 1) / Double(up)
+            for i in 0..<around {
+                let p0 = -Double.pi + 2 * Double.pi * Double(i) / Double(around), p1 = -Double.pi + 2 * Double.pi * Double(i + 1) / Double(around)
+                let q = [point(p0, t0, 1), point(p1, t0, 1), point(p1, t1, 1), point(p0, t1, 1)]
+                let m = (q[0] + q[1] + q[2] + q[3]) / 4
+                var nrm = simd_cross(q[1] - q[0], q[3] - q[0])
+                let len = simd_length(nrm)
+                if len < 1e-9 { continue }
+                nrm /= len
+                if simd_dot(nrm, m - centre) < 0 { nrm = -nrm }
+                if nrm.z < -0.02 { continue }   // the far side
+                let groove = 0.80 + 0.20 * abs(cos(lobes * (p0 + p1) / 2))
+                let shade = (0.40 + 0.60 * max(0, simd_dot(nrm, lightH))) * groove
+                // (keyed far back, so the hat's cloth, band and brim are drawn over it)
+                out.append((-1e6 + m.z, .quad(q, CGColor(srgbRed: min(1, 1.0 * shade), green: min(1, 0.50 * shade), blue: min(1, 0.10 * shade), alpha: see ? 0.4 : 1))))
+            }
+        }
+        // ---- the face cut through it, lit by the candle inside: each hole is one shape lying on the ball
+        // (`ph` from straight ahead, `th` up from the middle, both in radians)
+        func hole(_ outline: [(Double, Double)]) {
+            let pts = outline.map { point($0.0, $0.1, 1.012) }
+            let m = pts.reduce(V(0, 0, 0), +) / Double(pts.count)
+            // (only while it faces the camera: turned far to the side it is on the ball's rim or behind it)
+            guard simd_normalize(m - centre).z > 0.12 else { return }
+            let glow = 0.80 + 0.20 * simd_normalize(m - centre).z
+            out.append((-0.5e6 + m.z, .quad(pts, CGColor(srgbRed: 1.0 * glow, green: 0.86 * glow, blue: 0.42 * glow, alpha: 1))))
+        }
+        for side in [-1.0, 1.0] {
+            // the eyes: triangles, points up and a little out
+            hole([(side * 0.20, 0.12), (side * 0.66, 0.16), (side * 0.48, 0.52)])
+        }
+        hole([(-0.11, -0.14), (0.11, -0.14), (0, 0.07)])
+        // the grin: a crescent, with two teeth left standing above and one below
+        func upper(_ a: Double) -> Double { -0.28 + 0.20 * (a / 0.86) * (a / 0.86) }
+        func lower(_ a: Double) -> Double { -0.66 + 0.56 * (a / 0.86) * (a / 0.86) }
+        var grin: [(Double, Double)] = []
+        for a in stride(from: -0.86, through: 0.861, by: 0.0717) {
+            let tooth = abs(a) > 0.15 && abs(a) < 0.34
+            grin.append((a, upper(a) - (tooth ? 0.11 : 0)))
+        }
+        for a in stride(from: 0.86, through: -0.861, by: -0.0717) {
+            grin.append((a, lower(a) + (abs(a) < 0.11 ? 0.11 : 0)))
+        }
+        hole(grin)
+        // the stalk on top
+        let stalk = centre + Y * (ry * 1.03)
+        out.append((-0.5e6 + stalk.z + rz, .disc(stalk, U * 0.16, CGColor(srgbRed: 0.28, green: 0.47, blue: 0.19, alpha: 1))))
+        return out
+    }
+
+    /// The Day of the Dead's crown in the hat's place: big marigolds round the head with smaller purple and pink
+    /// flowers between them and leaves in the gaps. It lies on the same measured ring as the nisse hat's fur, a
+    /// little higher (in the hair, its lower edge clear of the eyebrows), and like the fur its far half is kept on
+    /// the measured outline and seen only beside the head.
+    private func flowerCrown(_ t: Track, _ g: Ring, _ lightH: V) -> (back: [(Double, Item)], front: [(Double, Item)], tip: V) {
+        let U = t.U, k = t.depth, X = g.X, rf = g.rf
+        let vLow = -Self.below * U
+        var back: [(Double, Item)] = [], front: [(Double, Item)] = []
+        func place(_ ph: Double, size: Double, lift: Double, out: Double) -> (V, V)? {
+            let sp = sin(ph), cp = cos(ph)
+            let nrm: V = simd_normalize((k * sp) * X + cp * g.B)
+            let onRing: V = g.centre + (g.a * sp) * X + (g.a * k * cp) * g.B
+            var c: V = onRing + nrm * (size * out) + g.N * lift
+            if nrm.z < 0 {
+                if c.y < vLow { return nil }
+                let (ol, or) = Self.outline(t, at: c.y)
+                let stands = size * out * (1 - nrm.z * nrm.z).squareRoot()
+                c.x = min(max(c.x, ol - stands), or + stands)
+            }
+            return (c, nrm)
+        }
+        func add(_ c: V, _ nrm: V, _ item: Item) {
+            if nrm.z >= 0 { front.append((1e6 + c.z, item)) } else { back.append((c.z, item)) }
+        }
+        // the flowers' lower edge stays where the fur's does (above the eyebrows): the bigger the flower, the higher
+        let big = 0.25 * U, small = 0.15 * U
+        let liftBig = big - rf * 0.8
+        // leaves first, so the flowers lie over them
+        let count = 14
+        for i in 0..<(count * 2) {
+            let ph = (Double(i) + 0.5) / Double(count * 2) * 2 * .pi
+            guard let (c, nrm) = place(ph, size: big * 0.5, lift: liftBig * 0.9, out: 0.6) else { continue }
+            let tangent = simd_normalize(simd_cross(g.N, nrm))
+            let len = big * 0.95, wide = big * 0.32
+            let tilt = (i % 2 == 0 ? 1.0 : -1.0) * 0.5
+            let along = simd_normalize(tangent * cos(tilt) + g.N * sin(tilt))
+            let side = simd_normalize(simd_cross(nrm, along))
+            let q = [c - along * len, c + side * wide, c + along * len, c - side * wide]
+            let shade = 0.45 + 0.55 * max(0, simd_dot(nrm, lightH))
+            add(c, nrm, .quad(q, CGColor(srgbRed: 0.18 * shade, green: 0.5 * shade, blue: 0.16 * shade, alpha: 1)))
+        }
+        for i in 0..<count {
+            let ph = Double(i) / Double(count) * 2 * .pi
+            // a smaller purple or pink flower a little above, between each pair of marigolds
+            if let (c, nrm) = place(ph + .pi / Double(count), size: small, lift: liftBig + big * 0.45, out: 0.8) {
+                add(c, nrm, .flower(c, small, Self.marigoldFlowers.count + i % 2, 0.6 + 0.4 * max(0, simd_dot(nrm, lightH))))
+            }
+            if let (c, nrm) = place(ph, size: big, lift: liftBig, out: 0.75) {
+                add(c, nrm, .flower(c, big, i % Self.marigoldFlowers.count, 0.55 + 0.45 * max(0, simd_dot(nrm, lightH))))
+            }
+        }
+        return (back, front, g.centre)
+    }
+
+    /// The crown's flowers, drawn once: marigolds (cempasúchil) in their oranges and yellows, then a purple and a
+    /// pink one. Each as a ruffled head of small petals with its shadow version to fade over it, as the fur's balls.
+    static let marigoldFlowers: [(CGImage, CGImage)] = Theme.marigoldColours.enumerated().map { i, c in flowerPair(c, seed: UInt64(11 + i), ruffled: true) }
+    static let otherFlowers: [(CGImage, CGImage)] = [flowerPair(C(123, 44, 191), seed: 31, ruffled: false), flowerPair(C(233, 30, 99), seed: 37, ruffled: false)]
+    private static func flowerPair(_ col: CGColor, seed: UInt64, ruffled: Bool) -> (CGImage, CGImage) {
+        (flower(col, seed: seed, ruffled: ruffled, dark: false), flower(col, seed: seed, ruffled: ruffled, dark: true))
+    }
+    private static func flower(_ col: CGColor, seed: UInt64, ruffled: Bool, dark: Bool) -> CGImage {
+        let s = 96, mid = 48.0
+        let g = CGContext(data: nil, width: s, height: s, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        var rng = SeededRandom(seed: seed)
+        let comps = col.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil)?.components ?? [1, 0.5, 0, 1]
+        func tone(_ k: Double) -> CGColor {
+            let f = dark ? k * 0.45 : k
+            return CGColor(srgbRed: min(1, comps[0] * f), green: min(1, comps[1] * f), blue: min(1, comps[2] * f), alpha: 1)
+        }
+        func petal(_ angle: Double, _ from: Double, _ len: Double, _ wide: Double, _ c: CGColor) {
+            g.saveGState()
+            g.translateBy(x: mid, y: mid); g.rotate(by: angle)
+            g.setFillColor(c)
+            g.fillEllipse(in: CGRect(x: from, y: -wide / 2, width: len, height: wide))
+            g.restoreGState()
+        }
+        if ruffled {
+            // a marigold: rings of short frilled petals, darker toward the middle, the outer ring biggest
+            for (ring, spec) in [(26, 22.0, 0.80), (20, 15.0, 0.92), (14, 8.0, 1.0), (8, 2.0, 0.78)].enumerated() {
+                let (n, from, light) = spec
+                for i in 0..<n {
+                    let a = (Double(i) + Double(rng.next()) * 0.6) / Double(n) * 2 * .pi
+                    let len = 20.0 - Double(ring) * 3 + Double(rng.next()) * 4
+                    petal(a, from - 4, len, 11 + Double(rng.next()) * 4, tone(light - Double(rng.next()) * 0.12))
+                }
+            }
+        } else {
+            // a simpler flower: five round petals and a yellow eye
+            for i in 0..<5 { petal(Double(i) / 5 * 2 * .pi + 0.3, 6, 38, 26, tone(i % 2 == 0 ? 1 : 0.88)) }
+            g.setFillColor(dark ? CGColor(srgbRed: 0.45, green: 0.37, blue: 0.05, alpha: 1) : CGColor(srgbRed: 1, green: 0.82, blue: 0.1, alpha: 1))
+            g.fillEllipse(in: CGRect(x: mid - 9, y: mid - 9, width: 18, height: 18))
+        }
+        return g.makeImage()!
+    }
+
     /// Draws a list of parts; returns the image positioned in output coordinates.
     private func draw(_ list: [(Double, Item)], _ t: Track, alpha: CGFloat) -> CIImage? {
         let cr = cos(t.roll), sr = sin(t.roll), ox = Double(t.origin.x), oy = Double(t.origin.y)
         func screen(_ p: V) -> CGPoint { CGPoint(x: ox + cr * p.x - sr * p.y, y: oy + sr * p.x + cr * p.y) }
         var bounds = CGRect.null
         var items: [(Double, [CGPoint], CGColor?, CGFloat, Double)] = []
+        var flowers: [Int: Int] = [:]   // item index → which flower picture
         for (z, it) in list {
             switch it {
             case let .quad(q, col):
@@ -849,12 +1342,18 @@ final class NisseHat {
                 let p = screen(c)
                 bounds = bounds.union(CGRect(x: p.x - r * 1.5, y: p.y - r * 1.5, width: r * 3, height: r * 3))
                 items.append((z, [p], nil, CGFloat(r), shade))
+            case let .flower(c, r, which, shade):
+                let p = screen(c)
+                bounds = bounds.union(CGRect(x: p.x - r * 1.5, y: p.y - r * 1.5, width: r * 3, height: r * 3))
+                flowers[items.count] = which
+                items.append((z, [p], nil, CGFloat(r), shade))
             case let .disc(c, r, col):
                 let p = screen(c)
                 bounds = bounds.union(CGRect(x: p.x - r * 1.5, y: p.y - r * 1.5, width: r * 3, height: r * 3))
                 items.append((z, [p], col, CGFloat(r), 0))
             }
         }
+        let flowerOf = flowers
         bounds = bounds.insetBy(dx: -4, dy: -4).integral
         guard !bounds.isNull, bounds.width > 4, bounds.height > 4, bounds.width < 4000, bounds.height < 4000,
               let g = CGContext(data: nil, width: Int(bounds.width), height: Int(bounds.height), bitsPerComponent: 8, bytesPerRow: 0,
@@ -862,9 +1361,20 @@ final class NisseHat {
         g.translateBy(x: -bounds.minX, y: -bounds.minY)
         g.setAlpha(alpha)
         g.setLineWidth(1); g.setLineJoin(.round)
-        items.sort { $0.0 < $1.0 }
-        for (_, pts, col, r, shade) in items {
-            if let col, pts.count == 1 {
+        let order = items.indices.sorted { items[$0].0 < items[$1].0 }
+        for i in order {
+            let (_, pts, col, r, shade) = items[i]
+            if let which = flowerOf[i] {
+                // a flower of the Day of the Dead's crown
+                let all = Self.marigoldFlowers + Self.otherFlowers
+                let (light, darkImg) = all[min(which, all.count - 1)]
+                let p = pts[0]
+                let rect = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
+                g.draw(light, in: rect)
+                g.setAlpha(alpha * CGFloat(max(0, min(1, (1 - shade) * 1.1))))
+                g.draw(darkImg, in: rect)
+                g.setAlpha(alpha)
+            } else if let col, pts.count == 1 {
                 // a bell: a ball of one colour with a light spot and a slit
                 let p = pts[0]
                 g.setFillColor(col); g.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))

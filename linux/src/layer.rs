@@ -21,10 +21,16 @@ use cairo::{Context, Format, ImageSurface};
 
 pub(crate) mod draw;
 mod autumn;
+mod build;
 mod elves;
 mod ground;
+mod halloween;
+mod karneval;
+mod karneval_rhein;
 mod ledges;
 mod lights;
+mod muertos;
+mod nytaar;
 mod plow;
 mod santa;
 mod snowman;
@@ -32,9 +38,10 @@ mod snowman;
 pub use elves::Elf;
 pub use snowman::MAX_STAGE as SNOWMAN_MAX_STAGE;
 
-use crate::figures::{PlowRun, Santa, Spark};
+use crate::figures::{Ember, PlowRun, Rocket, Santa, Spark};
 use crate::folk::Folk;
 use crate::rng::Rng;
+use crate::snowman_build::SnowmanBuild;
 use crate::window_snow::{Clump, Ledge};
 use crate::x11::{Rect, Res};
 
@@ -65,8 +72,12 @@ pub struct SceneState<'a> {
     pub elves: bool,
     /// Chosen number of elves per screen (setting `NisseCount`).
     pub elf_count: i32,
-    /// The snowman's stage today (1..=12), or 0 when it is switched off. Only the primary screen has one.
+    /// The stage today (1..=12) of what grows by the day, autumn's haystack; 0 when it is switched off and in the
+    /// Christmas theme. Only the primary screen has one.
     pub snowman_stage: i32,
+    /// The snowman the children build in the Christmas theme (None when it is switched off, and in autumn). Only
+    /// the primary screen shows it.
+    pub build: Option<&'a SnowmanBuild>,
     pub santa: Option<&'a Santa>,
     pub sparks: &'a [Spark],
     pub plow: Option<&'a PlowRun>,
@@ -78,10 +89,74 @@ pub struct SceneState<'a> {
     pub ledge_u: f32,
     /// The autumn theme (setting `Theme` = 1): leaves for snow.
     pub autumn: bool,
+    /// De dødes dag (setting `Theme` = 2): marigold petals for snow, and every figure in its form for the dead
+    /// (`layer/muertos.rs`).
+    pub muertos: bool,
+    /// Halloween (setting `Theme` = 3): autumn's leaves, and every figure in its Halloween form
+    /// (`layer/halloween.rs`).
+    pub halloween: bool,
+    /// Halloween's plow this run: ghosts that blow the leaves away (true) or a witch who sweeps them up (false).
+    pub ghosts_blow: bool,
     /// Who the walkers are in the Christmas theme (setting `Folk`, see `folk.rs`).
     pub folk: Folk,
     /// Autumn's kite over the primary screen (setting `Kite`).
     pub kite: bool,
+    /// New Year (setting `Theme` = 4): confetti for snow, and every figure in its New Year form
+    /// (`layer/nytaar.rs`).
+    pub nytaar: bool,
+    /// New Year's rockets on their way up and the sparks of their bursts (and of the numbers written in sparks),
+    /// in global coordinates.
+    pub rockets: &'a [Rocket],
+    pub embers: &'a [Ember],
+    /// What New Year's clock shows: the hour hand's and the minute hand's turn (0..1 round the face), and the
+    /// second hand's in the last minute before midnight. `clock_key` changes whenever a hand has moved enough to
+    /// be drawn again (every minute; every second in the last one).
+    pub clock: (f64, f64, Option<f64>),
+    pub clock_key: i32,
+    /// The last minutes before midnight: the guests on the clock's screen stand round it.
+    pub gather: bool,
+    /// Carnival (setting `Theme` = 5): 0 when it is another theme, else which carnival it is,
+    /// `folk::CARNIVAL_RIO` or `folk::CARNIVAL_RHEIN` (setting `Carnival`). Confetti with feathers or sweets for
+    /// snow, and every figure in its carnival form (`layer/karneval.rs`, `layer/karneval_rhein.rs`).
+    pub carnival: i32,
+    /// How many beats of carnival's drums have gone (120 to the minute): every walker on every screen steps in
+    /// time with it, and the band on the truck plays to it.
+    pub beat_count: f64,
+}
+
+impl SceneState<'_> {
+    /// Leaves or petals instead of snow (autumn and De dødes dag): fewer and bigger pictures, turning as they fall.
+    pub fn leaves(&self) -> bool {
+        self.autumn || self.muertos || self.halloween || self.nytaar || self.karneval()
+    }
+
+    /// The carnival theme, in either of its forms.
+    pub fn karneval(&self) -> bool {
+        self.carnival != 0
+    }
+
+    /// New Year's confetti falls (at New Year, and at carnival with feathers or sweets among it): smaller and
+    /// lighter than a leaf, and twice as many.
+    fn confetti(&self) -> bool {
+        self.nytaar || self.karneval()
+    }
+
+    /// The dark between the leaves (or petals) of a pile; None when the pile is snow.
+    pub fn pile_fill(&self) -> Option<draw::Argb> {
+        if self.muertos {
+            Some((245, 168, 72, 8))
+        } else if self.nytaar {
+            Some((245, 92, 70, 120))
+        } else if self.karneval() {
+            Some((245, 150, 60, 110))
+        } else if self.halloween {
+            Some((245, 96, 46, 20))
+        } else if self.autumn {
+            Some((245, 122, 62, 24))
+        } else {
+            None
+        }
+    }
 }
 
 /// Width in pixels of one column of the snow pile, as on Windows.
@@ -295,6 +370,14 @@ pub struct Layer {
     /// There is a screen directly to the left / right (elves walk over to it).
     pub neighbor_left: bool,
     pub neighbor_right: bool,
+    /// The screen to the left / right can take one more elf as a guest (set by the controller after each frame).
+    pub guest_room_left: bool,
+    pub guest_room_right: bool,
+    /// Places lent to (-) or borrowed from (+) the neighbouring screens. An elf that walks over to the neighbour
+    /// takes its place along: the old screen adds no new one for it, and the new screen sends nobody away.
+    /// (Before, every crossing made a new elf on the old screen while the new screen's surplus one was still
+    /// walking out, uncounted: three screens with 12 chosen showed up to 25 on one of them.)
+    pub elf_balance: i32,
     w: i32,
     h: i32,
     /// Scale of all figures: screen height / 1080 (at least 0.6), as on Windows.
@@ -343,12 +426,22 @@ pub struct Layer {
     next_elf_id: u64,
     elf_offset: i32,
     elf_change_timer: f32,
+    /// Where an elf vanished or reappeared by magic this frame (global x and y of its feet, its size in
+    /// pixels per unit): the controller lets sparkles fly there.
+    magic_puffs: Vec<(f32, f32, f32)>,
     /// Flakes that landed on a window's edge this frame (ledge index, global x, radius without the screen
     /// scale), and clumps that reached this screen's pile; the controller applies them.
     ledge_hits: Vec<(usize, f32, f32)>,
     clumps_landed: Vec<usize>,
-    /// The leaves' pictures for the autumn theme (`make_leaf_sprites`).
+    /// The pictures of what falls for snow: the leaves of the autumn theme (`make_leaf_sprites`) or, when `petals`,
+    /// the marigold petals of De dødes dag (`muertos::make_petal_sprites`). See `use_fall_sprites`.
     leaf_sprites: Vec<Vec<u32>>,
+    petals: bool,
+    /// ... or, when `confetti`, New Year's confetti and streamers (`nytaar::make_confetti_sprites`).
+    confetti: bool,
+    /// ... or, when this is not 0, carnival's confetti with feathers (`folk::CARNIVAL_RIO`) or sweets
+    /// (`folk::CARNIVAL_RHEIN`) among it (`karneval::make_carnival_sprites`).
+    carnival_fall: i32,
 }
 
 impl Layer {
@@ -378,6 +471,9 @@ impl Layer {
             index: 0,
             neighbor_left: false,
             neighbor_right: false,
+            guest_room_left: false,
+            guest_room_right: false,
+            elf_balance: 0,
             w,
             h,
             s,
@@ -414,9 +510,13 @@ impl Layer {
             next_elf_id: seed << 20,
             elf_offset: 0,
             elf_change_timer: 90.0,
+            magic_puffs: Vec::new(),
             ledge_hits: Vec::new(),
             clumps_landed: Vec::new(),
             leaf_sprites: make_leaf_sprites()?,
+            petals: false,
+            confetti: false,
+            carnival_fall: 0,
         })
     }
 
@@ -461,6 +561,10 @@ impl Layer {
     pub fn snowman_pos(&self) -> Option<(f32, f32)> {
         self.snowman_pos
     }
+    /// Where elves vanished or reappeared by magic since the last call: (global x, global y, pixels per unit).
+    pub fn take_magic_puffs(&mut self) -> Vec<(f32, f32, f32)> {
+        std::mem::take(&mut self.magic_puffs)
+    }
     /// The top of a bottom panel in local y (None: no panel, the snow lies on the screen bottom).
     pub fn set_panel_top(&mut self, y: Option<i32>) {
         let y = y.map_or(self.h as f32, |y| (y as f32).clamp(self.h as f32 * 0.5, self.h as f32));
@@ -477,6 +581,30 @@ impl Layer {
             w.ceil() as i32 + 5,
             h.ceil() as i32 + 5,
         ));
+    }
+
+    /// Leaves or petals: the pictures follow the theme (the controller builds the screens anew when it changes, so
+    /// nothing cached was laid out with the other set).
+    fn use_fall_sprites(&mut self, st: &SceneState) {
+        if st.muertos == self.petals && st.nytaar == self.confetti && st.carnival == self.carnival_fall {
+            return;
+        }
+        let made = if st.karneval() {
+            karneval::make_carnival_sprites(st.carnival == crate::folk::CARNIVAL_RHEIN)
+        } else if st.nytaar {
+            nytaar::make_confetti_sprites()
+        } else if st.muertos {
+            muertos::make_petal_sprites()
+        } else {
+            make_leaf_sprites()
+        };
+        match made {
+            Ok(sprites) => self.leaf_sprites = sprites,
+            Err(e) => crate::log::error(&format!("petals: {e}")),
+        }
+        self.petals = st.muertos;
+        self.confetti = st.nytaar;
+        self.carnival_fall = st.carnival;
     }
 
     // ------------------------------------------------------------------ one frame
@@ -506,9 +634,11 @@ impl Layer {
             self.full_present = true;
         }
 
+        self.use_fall_sprites(st);
         self.update_snow(dt, st);
         self.update_plow(dt, st);
         self.update_elves(dt, st);
+        self.update_build(st);
         self.update_rain(dt, st);
 
         // Clear what was drawn last frame (Cairo must finish before the buffer is touched directly).
@@ -524,9 +654,15 @@ impl Layer {
         // everything that moves is drawn over it, as on Windows
         self.draw_ledges(dt, st);
         self.draw_ground(dt, st);
+        self.draw_build(st);
+        self.draw_ledge_candles(st);
+        self.draw_ledge_spooks(st);
+        self.draw_ledge_party(st);
+        self.draw_ledge_carnival(st);
         self.draw_santa_and_sparks(st);
+        self.draw_embers(st);
         self.draw_kite(dt, st);
-        self.draw_elves(st.autumn, st.folk);
+        self.draw_elves(st, st.folk);
         self.draw_plow(st);
         self.draw_rain(st); // behind the leaves
         self.draw_snow(st);
@@ -601,7 +737,13 @@ impl Layer {
         let lower = (amount as usize).min(1);
         // (leaves are much bigger than flakes, so far fewer are needed)
         let wanted = (BASE[lower] + (BASE[lower + 1] - BASE[lower]) * (amount - lower as f32))
-            * if st.autumn { 0.2 } else { 1.0 };
+            * if st.confetti() {
+                0.4 // (confetti is smaller than a leaf: twice as many)
+            } else if st.leaves() {
+                0.2
+            } else {
+                1.0
+            };
         let logical_area = self.w as f32 * self.h as f32 / (self.dpi_scale * self.dpi_scale);
         // Snow covers the whole screen also in power-save mode; power-save only lowers the frame rate.
         let target = if st.snow_on {
@@ -775,8 +917,8 @@ impl Layer {
         let rot_spd = (self.rng.f() - 0.5) * 2.0;
         let catches = self.rng.f() < 0.5;
         let mut f = Flake { x, y, r, vy, phase, sway, sway_spd, rot, rot_spd, a, crystal, catches, kind: 0 };
-        if st.autumn {
-            // a leaf: bigger, opaque, swaying wide and turning as it falls
+        if st.leaves() {
+            // a leaf (or a petal): bigger, opaque, swaying wide and turning as it falls
             f.r = (5.0 + depth * 7.0) * s;
             f.vy = (30.0 + depth * 40.0 + self.rng.f() * 20.0) * s * if st.snow_level == 2 { 1.4 } else { 1.0 };
             f.sway = (25.0 + self.rng.f() * 45.0) * s;
@@ -785,6 +927,12 @@ impl Layer {
             f.crystal = false;
             f.rot_spd = (self.rng.f() - 0.5) * 5.0;
             f.kind = self.rng.range(0, LEAF_KINDS as i32) as usize;
+            if st.confetti() {
+                // confetti: smaller and lighter than a leaf, fluttering down slowly and turning fast
+                f.r = (3.5 + depth * 4.5) * s;
+                f.vy = (24.0 + depth * 30.0 + self.rng.f() * 16.0) * s * if st.snow_level == 2 { 1.4 } else { 1.0 };
+                f.rot_spd = (self.rng.f() - 0.5) * 9.0;
+            }
         }
         f
     }
@@ -858,7 +1006,7 @@ impl Layer {
     fn draw_snow(&mut self, st: &SceneState) {
         // Dots go straight into the buffer, so Cairo must finish the figures first.
         self.canvas.surface.flush();
-        if st.autumn {
+        if st.leaves() {
             self.draw_leaves(st);
             return;
         }
@@ -984,6 +1132,7 @@ mod tests {
             elves: false,
             elf_count: 3,
             snowman_stage: 0,
+            build: None,
             santa: None,
             sparks: &[],
             plow: None,
@@ -992,8 +1141,19 @@ mod tests {
             clumps: &[],
             ledge_u: 1.0,
             autumn: false,
+            muertos: false,
+            halloween: false,
+            ghosts_blow: false,
             folk: Folk::Nisser,
             kite: false,
+            nytaar: false,
+            rockets: &[],
+            embers: &[],
+            clock: (0.0, 0.0, None),
+            clock_key: 0,
+            gather: false,
+            carnival: 0,
+            beat_count: 0.0,
         }
     }
 
@@ -1138,7 +1298,8 @@ mod tests {
     #[test]
     fn figures_leave_no_trails() {
         use crate::figures::{Figures, ScreenInfo};
-        // one 1280x720 screen with every figure: lights, elves, the finished snowman, Santa and the plow
+        // one 1280x720 screen with every figure: lights, elves, the children building their snowman, Santa and
+        // the plow (which runs the snowman down on its way)
         let rect = Rect::new(0, 0, 1280, 720);
         let mut l = Layer::new(rect, true, 1.0, 11).unwrap();
         l.heap.fill(18.0 * l.s);
@@ -1146,16 +1307,21 @@ mod tests {
         let info = |l: &Layer| vec![ScreenInfo { rect, s: l.s, primary: true, heap_average: l.heap_average() }];
         f.launch_santa(&info(&l));
         f.send_plow(&info(&l));
+        let mut build = SnowmanBuild::new(5);
+        let mut ran_down = false;
         let mut t = 0.0;
         let mut drew_elves = false;
         for _ in 0..1200 {
             t += 0.05;
             f.update(0.05, t, &info(&l), true, true);
+            let truck = f.plow.active.then(|| (f.plow.gx / l.s, f.plow.dir));
+            build.update(0.05, rect.w as f32 / l.s, truck);
+            ran_down |= !build.run_down.is_empty();
             let st = SceneState {
                 time: t,
                 lights: true,
                 elves: true,
-                snowman_stage: 12,
+                build: Some(&build),
                 santa: f.santa.as_ref(),
                 sparks: &f.sparks,
                 plow: Some(&f.plow),
@@ -1166,6 +1332,7 @@ mod tests {
             drew_elves |= !l.elves.is_empty();
         }
         assert!(drew_elves);
+        assert!(ran_down, "the plow did not reach the snowman");
         assert!(f.plow.pushed > 0.0, "the plow scraped nothing");
         // Everything off: once the last flakes have landed (up to ~40 s on this screen) and the pile has melted,
         // the screen must be completely empty again.
@@ -1181,8 +1348,63 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_children_and_their_snowman_leave_no_trails() {
+        use crate::snowman_build::State;
+        // Only the pile and the children's snowman, at every point of its story: whatever is lit and is not
+        // what clearing restores (the cached pile) must lie inside something registered with mark() this frame.
+        let rect = Rect::new(0, 0, 960, 540);
+        let mut l = Layer::new(rect, true, 1.0, 13).unwrap();
+        l.heap.fill(8.0 * l.s);
+        let width_u = rect.w as f32 / l.s;
+        let mut build = SnowmanBuild::new(9);
+        build.update(0.05, width_u, None);
+        let mut t = 5.0;
+        let mut drawn = false;
+        // rolling the bottom ball, two balls, lifting the middle, rolling and lifting the head, dressing, and
+        // the last second before it is finished (then cheering and the snowball fight)
+        for (start, frames) in [(20.0, 100), (300.0, 100), (556.0, 100), (700.0, 100), (752.0, 100), (850.0, 100), (899.0, 400)] {
+            build.state = State::Building;
+            build.t = start;
+            for frame in 0..frames {
+                t += 0.05;
+                build.update(0.05, width_u, None);
+                let st = SceneState { time: t, snow_intensity: 0.0, build: Some(&build), ..state() };
+                l.frame(0.05, &st);
+                if frame % 10 != 9 {
+                    continue;
+                }
+                let background = l.background();
+                let w = l.width();
+                for (i, (p, b)) in l.pixels().iter().zip(&background).enumerate() {
+                    if p == b {
+                        continue;
+                    }
+                    drawn = true;
+                    let (x, y) = (i as i32 % w, i as i32 / w);
+                    assert!(
+                        l.prev_dirty.iter().any(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom()),
+                        "{start} s into the build: something drawn outside its box at {x},{y}"
+                    );
+                }
+            }
+        }
+        assert!(drawn, "the children and the snowman were never drawn");
+        // switched off, they are gone without a trace: only the pile is left
+        let off = SceneState { time: t, snow_intensity: 0.0, ..state() };
+        l.frame(0.05, &off);
+        l.frame(0.05, &off);
+        let background = l.background();
+        assert!(l.pixels().iter().zip(&background).all(|(p, b)| p == b), "something of the snowman is left on screen");
+    }
+
     impl Layer {
         /// What clearing the whole screen would leave: the cached lights and ground, empty elsewhere.
+        /// Whether the pictures that fall are carnival's of that form.
+        fn confetti_is(&self, form: i32) -> bool {
+            self.carnival_fall == form && !self.petals
+        }
+
         fn background(&mut self) -> Vec<u32> {
             let keep = self.canvas.pixels.to_vec();
             self.clear_rects(&[Rect::new(0, 0, self.w, self.h)]);
@@ -1210,6 +1432,279 @@ mod tests {
                 let drawn = l.prev_dirty.iter().any(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom());
                 assert!(drawn || p == q, "lights erased at {x},{y}");
             }
+        }
+    }
+
+    #[test]
+    fn the_day_of_the_dead_leaves_no_trails() {
+        use crate::figures::{Figures, ScreenInfo};
+        use crate::window_snow::{FRect, WinInfo, WindowSnow};
+        // one 1280x720 screen with every figure in its form for the dead: papel picado, calacas, the finished
+        // ofrenda, the butterflies and the donkey cart, and a window whose petals carry candles
+        let rect = Rect::new(0, 0, 1280, 720);
+        let mut l = Layer::new(rect, true, 1.0, 13).unwrap();
+        l.heap.fill(18.0 * l.s);
+        let mut f = Figures::new(6);
+        f.muertos = true;
+        let info = |l: &Layer| vec![ScreenInfo { rect, s: l.s, primary: true, heap_average: l.heap_average() }];
+        f.launch_santa(&info(&l));
+        f.send_plow(&info(&l));
+        let mut ws = WindowSnow::new(1.0, 5);
+        let win = WinInfo { id: 1, rect: FRect { x: 200.0, y: 400.0, w: 700.0, h: 300.0 }, visible: vec![(206.0, 894.0)] };
+        ws.update_ledges(vec![win]);
+        let mut t = 5.0;
+        for _ in 0..1200 {
+            t += 0.05;
+            f.update(0.05, t, &info(&l), true, true);
+            let st = SceneState {
+                time: t,
+                muertos: true,
+                lights: true,
+                elves: true,
+                snow_amount: 2.0,
+                snowman_stage: 12,
+                santa: f.santa.as_ref(),
+                sparks: &f.sparks,
+                plow: Some(&f.plow),
+                ledges: &ws.ledges,
+                clumps: &ws.clumps,
+                ..state()
+            };
+            l.frame(0.05, &st);
+            f.plow.pushed += l.take_pushed();
+            for (li, x, r) in l.take_ledge_hits() {
+                ws.ledges[li].deposit(x, r);
+            }
+            ws.update(0.05, false, false, 0.0, 720.0);
+        }
+        assert!(l.petals, "the petals' pictures are not in use");
+        // every lit pixel was drawn this frame or is what clearing restores (the ground with the ofrenda, the
+        // papel picado, the petals on the window)
+        let background = l.background();
+        let w = l.width();
+        for (i, (p, b)) in l.pixels().iter().zip(&background).enumerate() {
+            let (x, y) = (i as i32 % w, i as i32 / w);
+            let drawn = l.prev_dirty.iter().any(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom());
+            assert!(*p == *b || drawn, "stale pixel at {x},{y}");
+        }
+        // the ofrenda stands in the cached ground: something of it shows well above the pile
+        let x0 = (1280.0 * 0.78) as usize;
+        let above = (640..690).any(|y| (x0 - 30..x0 + 30).any(|x| background[y * w as usize + x] >> 24 > 200));
+        assert!(above, "no ofrenda in the ground image");
+    }
+
+    #[test]
+    fn new_year_leaves_no_trails() {
+        use crate::figures::{Figures, ScreenInfo};
+        use crate::window_snow::{FRect, WinInfo, WindowSnow};
+        // one 1280x720 screen with every figure in its New Year form: the pennants, bulbs and paper lanterns, the
+        // guests (gathering at the clock in the second half), the decorated clock with its hands moving, volleys
+        // of rockets, a number written in sparks, a window with a popper and sparklers, and the street sweeper
+        let rect = Rect::new(0, 0, 1280, 720);
+        let mut l = Layer::new(rect, true, 1.0, 19).unwrap();
+        l.heap.fill(18.0 * l.s);
+        let mut f = Figures::new(9);
+        f.nytaar = true;
+        let info = |l: &Layer| vec![ScreenInfo { rect, s: l.s, primary: true, heap_average: l.heap_average() }];
+        f.launch_santa(&info(&l));
+        f.send_plow(&info(&l));
+        let mut ws = WindowSnow::new(1.0, 5);
+        let win = WinInfo { id: 1, rect: FRect { x: 100.0, y: 400.0, w: 900.0, h: 300.0 }, visible: vec![(106.0, 994.0)] };
+        ws.update_ledges(vec![win]);
+        let mut t = 5.0;
+        let mut seen = 0usize;
+        for i in 0..1200 {
+            t += 0.05;
+            f.update(0.05, t, &info(&l), true, true);
+            if i == 600 {
+                f.write_in_sparks(7, (1000.0, 300.0), 60.0, 0.95, 1.0);
+            }
+            seen = seen.max(f.embers.len());
+            // (the clock runs a minute a second here, and has its second hand in the second half)
+            let turn = t / 60.0;
+            let st = SceneState {
+                time: t,
+                nytaar: true,
+                lights: true,
+                elves: true,
+                snow_amount: 2.0,
+                snowman_stage: 12,
+                rockets: &f.rockets,
+                embers: &f.embers,
+                clock: (turn / 12.0, turn.fract(), (i > 600).then_some((t * 3.0).fract())),
+                clock_key: (t * 3.0) as i32,
+                gather: i > 600,
+                plow: Some(&f.plow),
+                ledges: &ws.ledges,
+                clumps: &ws.clumps,
+                ..state()
+            };
+            l.frame(0.05, &st);
+            f.plow.pushed += l.take_pushed();
+            for (li, x, r) in l.take_ledge_hits() {
+                ws.ledges[li].deposit(x, r);
+            }
+            ws.update(0.05, false, false, 0.0, 720.0);
+        }
+        assert!(l.confetti && !l.petals, "the confetti's pictures are not in use");
+        assert!(seen > 60, "no rocket ever burst ({seen} sparks at most)");
+        let background = l.background();
+        let w = l.width();
+        for (i, (p, b)) in l.pixels().iter().zip(&background).enumerate() {
+            let (x, y) = (i as i32 % w, i as i32 / w);
+            let drawn = l.prev_dirty.iter().any(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom());
+            assert!(*p == *b || drawn, "stale pixel at {x},{y}");
+        }
+        // the clock stands in the cached ground: something of it shows above the pile
+        let x0 = (1280.0 * 0.78) as usize;
+        let above = (620..690).any(|y| (x0 - 20..x0 + 20).any(|x| background[y * w as usize + x] >> 24 > 200));
+        assert!(above, "no clock in the ground image");
+    }
+
+    #[test]
+    fn carnival_leaves_no_trails() {
+        use crate::figures::{Figures, ScreenInfo};
+        use crate::window_snow::{FRect, WinInfo, WindowSnow};
+        // one 1280x720 screen with every figure in its carnival form, once for Rio and once for the Rhineland: the
+        // garland behind the bulbs, the walkers stepping to the beat, the finished float, a window with toucans (or
+        // jester caps and doughnuts), the band truck (or the wagon, with sweets thrown from it) driving by, and
+        // when it has gone the street sweepers. Looked at every 20 seconds: the truck out, the sweepers out, after.
+        for form in [crate::folk::CARNIVAL_RIO, crate::folk::CARNIVAL_RHEIN] {
+            let rhein = form == crate::folk::CARNIVAL_RHEIN;
+            let rect = Rect::new(0, 0, 1280, 720);
+            let mut l = Layer::new(rect, true, 1.0, 23).unwrap();
+            l.heap.fill(18.0 * l.s);
+            let mut f = Figures::new(11);
+            f.karneval = true;
+            f.rhein = rhein;
+            let info = |l: &Layer| vec![ScreenInfo { rect, s: l.s, primary: true, heap_average: l.heap_average() }];
+            f.launch_santa(&info(&l));
+            assert!(f.santa.is_some(), "the truck did not start");
+            // (the sweepers wait while the truck is out)
+            f.send_plow(&info(&l));
+            assert!(!f.plow.active, "the sweepers came out with the truck");
+            let mut ws = WindowSnow::new(1.0, 5);
+            let win = WinInfo { id: 1, rect: FRect { x: 100.0, y: 400.0, w: 900.0, h: 300.0 }, visible: vec![(106.0, 994.0)] };
+            ws.update_ledges(vec![win]);
+            let mut t = 5.0;
+            let (mut truck_seen, mut sweepers_seen, mut sweets) = (false, false, 0usize);
+            for i in 0..1700 {
+                t += 0.05;
+                f.update(0.05, t, &info(&l), false, false);
+                // when the truck has gone by, the sweepers are sent
+                if f.santa.is_none() && !f.plow.active && !sweepers_seen {
+                    f.send_plow(&info(&l));
+                }
+                truck_seen |= f.santa.is_some();
+                sweepers_seen |= f.plow.active;
+                sweets = sweets.max(f.embers.len());
+                let st = SceneState {
+                    time: t,
+                    carnival: form,
+                    beat_count: t / 0.5,
+                    lights: true,
+                    elves: true,
+                    elf_count: 8,
+                    snow_amount: 2.0,
+                    snowman_stage: 12,
+                    santa: f.santa.as_ref(),
+                    sparks: &f.sparks,
+                    embers: &f.embers,
+                    plow: Some(&f.plow),
+                    ledges: &ws.ledges,
+                    clumps: &ws.clumps,
+                    ..state()
+                };
+                l.frame(0.05, &st);
+                f.plow.pushed += l.take_pushed();
+                for (li, x, r) in l.take_ledge_hits() {
+                    ws.ledges[li].deposit(x, r);
+                }
+                ws.update(0.05, false, false, 0.0, 720.0);
+                if i % 400 != 399 && i != 1699 {
+                    continue;
+                }
+                // every lit pixel was drawn this frame or is what clearing restores (the ground with the float, the
+                // garland and bulbs, the confetti on the window)
+                let background = l.background();
+                let w = l.width();
+                for (at, (p, b)) in l.pixels().iter().zip(&background).enumerate() {
+                    let (x, y) = (at as i32 % w, at as i32 / w);
+                    let drawn = l.prev_dirty.iter().any(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom());
+                    assert!(*p == *b || drawn, "stale pixel at {x},{y} in frame {i} (rhein: {rhein})");
+                }
+            }
+            assert!(l.confetti_is(form), "carnival's pictures are not in use");
+            assert!(truck_seen && sweepers_seen, "truck {truck_seen}, sweepers {sweepers_seen} (rhein: {rhein})");
+            assert!(f.santa.is_none() && !f.plow.active, "they never arrived (rhein: {rhein})");
+            // sweets are thrown from the Rhineland's wagon only
+            assert_eq!(sweets > 5, rhein, "{sweets} sweets in the air at most (rhein: {rhein})");
+            // the float stands in the cached ground: something of it shows well above the pile
+            let background = l.background();
+            let (w, x0) = (l.width() as usize, (1280.0 * 0.78) as usize);
+            let above = (620..690).any(|y| (x0 - 30..x0 + 30).any(|x| background[y * w + x] >> 24 > 200));
+            assert!(above, "no float in the ground image (rhein: {rhein})");
+        }
+    }
+
+    #[test]
+    fn halloween_leaves_no_trails_with_either_plow() {
+        use crate::figures::{Figures, ScreenInfo};
+        use crate::window_snow::{FRect, WinInfo, WindowSnow};
+        // one 1280x720 screen with every figure in its Halloween form: the string of pumpkins and bats, ghosts and
+        // children dressed up, the finished jack-o'-lanterns, the witch flying, a window with a cat and a spider,
+        // and the plow in each of its two forms
+        for ghosts in [false, true] {
+            let rect = Rect::new(0, 0, 1280, 720);
+            let mut l = Layer::new(rect, true, 1.0, 17).unwrap();
+            l.heap.fill(18.0 * l.s);
+            let mut f = Figures::new(8);
+            f.halloween = true;
+            let info = |l: &Layer| vec![ScreenInfo { rect, s: l.s, primary: true, heap_average: l.heap_average() }];
+            f.launch_santa(&info(&l));
+            f.send_plow(&info(&l));
+            f.ghosts_blow = ghosts;
+            let mut ws = WindowSnow::new(1.0, 5);
+            let win = WinInfo { id: 1, rect: FRect { x: 100.0, y: 400.0, w: 900.0, h: 300.0 }, visible: vec![(106.0, 994.0)] };
+            ws.update_ledges(vec![win]);
+            let mut t = 5.0;
+            for _ in 0..1200 {
+                t += 0.05;
+                f.update(0.05, t, &info(&l), true, true);
+                let st = SceneState {
+                    time: t,
+                    halloween: true,
+                    ghosts_blow: f.ghosts_blow,
+                    lights: true,
+                    elves: true,
+                    snow_amount: 2.0,
+                    snowman_stage: 12,
+                    santa: f.santa.as_ref(),
+                    sparks: &f.sparks,
+                    plow: Some(&f.plow),
+                    ledges: &ws.ledges,
+                    clumps: &ws.clumps,
+                    ..state()
+                };
+                l.frame(0.05, &st);
+                f.plow.pushed += l.take_pushed();
+                for (li, x, r) in l.take_ledge_hits() {
+                    ws.ledges[li].deposit(x, r);
+                }
+                ws.update(0.05, false, false, 0.0, 720.0);
+            }
+            assert!(!l.petals, "Halloween's leaves are autumn's, not petals");
+            let background = l.background();
+            let w = l.width();
+            for (i, (p, b)) in l.pixels().iter().zip(&background).enumerate() {
+                let (x, y) = (i as i32 % w, i as i32 / w);
+                let drawn = l.prev_dirty.iter().any(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom());
+                assert!(*p == *b || drawn, "stale pixel at {x},{y} (ghosts blow: {ghosts})");
+            }
+            // the jack-o'-lanterns stand in the cached ground: something of them shows above the pile
+            let x0 = (1280.0 * 0.78) as usize;
+            let above = (660..700).any(|y| (x0 - 20..x0 + 20).any(|x| background[y * w as usize + x] >> 24 > 200));
+            assert!(above, "no jack-o'-lanterns in the ground image");
         }
     }
 

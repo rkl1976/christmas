@@ -72,6 +72,17 @@ final class Voice {
         self.hub = hub; self.make = make; self.loops = loops
     }
 
+    /// Makes the sound ahead of time on a background queue, so the first time it plays does not hold the frames
+    /// up (the march takes most of a second to synthesize).
+    func warm() {
+        guard buffer == nil else { return }
+        let make = self.make
+        DispatchQueue.global(qos: .utility).async {
+            let made = make()
+            DispatchQueue.main.async { [weak self] in if self?.buffer == nil { self?.buffer = made } }
+        }
+    }
+
     private func prepare() -> Bool {
         if buffer == nil { buffer = make() }
         return hub.ensureRunning(for: self)
@@ -80,7 +91,7 @@ final class Voice {
     /// Looping voice: fades smoothly (about half a second) toward `level` (0…1) and pans to `pan` (−1…1).
     func update(level: Float, pan: Float, dt: Float) {
         if level > 0 && !playing {
-            guard prepare(), let buffer else { return }
+            guard prepare(), let buffer else { ErrorLog.debug("sound: a voice could not start"); return }
             gain = 0
             player.volume = 0
             player.scheduleBuffer(buffer, at: nil, options: loops ? .loops : [])
@@ -92,6 +103,16 @@ final class Voice {
         player.volume = gain
         player.pan = max(-1, min(1, pan))
         if level == 0 && gain < 0.003 { halt() }
+    }
+
+    /// How far into its buffer a looping voice is right now, in seconds (nil while it is silent). What comes out
+    /// of the speakers is a few hundredths of a second behind this.
+    var position: Double? {
+        guard playing, let buffer, buffer.frameLength > 0, let node = player.lastRenderTime, node.isSampleTimeValid,
+              let t = player.playerTime(forNodeTime: node) else { return nil }
+        let frames = Double(t.sampleTime) * buffer.format.sampleRate / t.sampleRate
+        guard frames >= 0 else { return nil }
+        return frames.truncatingRemainder(dividingBy: Double(buffer.frameLength)) / buffer.format.sampleRate
     }
 
     /// Plays the whole buffer once.
@@ -229,6 +250,153 @@ enum Synth {
         }
     }
 
+    // ------------------------------------------------------------------ the donkey cart (the Day of the Dead's plow)
+
+    /// The leg phases at which the drawn donkey's hooves land, as shares of a step cycle, with how loud each is:
+    /// the near legs (phases 0 and π in `drawPetalCart`) louder than the far ones (1.2 and 1.2 + π).
+    private static let hoofFalls: [(at: Double, loud: Double, pitch: Double)] = [
+        (0, 1, 1.0), (1.2 / (2 * .pi), 0.7, 0.86), (0.5, 0.95, 1.07), (0.5 + 1.2 / (2 * .pi), 0.65, 0.9),
+    ]
+
+    /// Adds `make(k)` (k = samples since the start) at `start`, wrapping round the end of a loop of n samples.
+    private static func addWrapped(_ out: UnsafeMutablePointer<Float>, _ n: Int, at start: Int, count: Int,
+                                   _ make: (Int) -> Double) {
+        for k in 0..<count { out[((start + k) % n + n) % n] += Float(make(k)) }
+    }
+
+    /// The donkey cart rolling: four hooves per step cycle (`cycle` seconds, Controller.donkeyStepCycle) and the
+    /// wooden wheel creaking once a turn, over the low rumble of the wheel. The loop is 8 step cycles, which is
+    /// exactly 5 turns of the wheel (the legs swing 1.6 times per turn of it), so both repeat seamlessly.
+    static func donkeyCart(cycle: Double) -> AVAudioPCMBuffer? {
+        let cycle = max(0.2, min(2, cycle))
+        let len = 8 * cycle
+        return makeBuffer(seconds: len) { out, n in
+            var rng = SeededRandom(seed: 1102)
+            func r() -> Double { Double(rng.next()) }
+            // hooves: a short hollow "tok" (two inharmonic modes of the hoof and the ground) with a soft thump
+            // and a click of grit, each a little different
+            for c in 0..<8 {
+                for f in hoofFalls {
+                    let t0 = (Double(c) + f.at) * cycle + (r() - 0.5) * 0.012
+                    let f1 = (760 + r() * 160) * f.pitch, f2 = f1 * 2.37
+                    let loud = f.loud * (0.8 + 0.25 * r())
+                    addWrapped(out, n, at: Int(t0 * sampleRate), count: Int(0.12 * sampleRate)) { k in
+                        let t = Double(k) / sampleRate
+                        let tok = 0.55 * sin(2 * .pi * f1 * t) * exp(-t / 0.016) + 0.22 * sin(2 * .pi * f2 * t) * exp(-t / 0.008)
+                        let thump = 0.5 * sin(2 * .pi * 120 * t) * exp(-t / 0.035)
+                        let grit = (r() * 2 - 1) * 0.35 * exp(-t / 0.003)
+                        return loud * (tok + thump + grit) * 0.55
+                    }
+                }
+            }
+            // the wheel creaks once a turn: stick-slip pulses, getting quicker, ringing a wooden resonance
+            let turn = len / 5
+            for w in 0..<5 {
+                let t0 = Double(w) * turn + turn * 0.35 + (r() - 0.5) * 0.04
+                let dur = 0.2 + r() * 0.08, f0 = 150 + r() * 40, rise = 1.5 + r() * 0.3
+                let res = 1250 + r() * 300
+                let rr = 0.9965, cw = 2 * rr * cos(2 * .pi * res / sampleRate)
+                var y1 = 0.0, y2 = 0.0, phase = 0.0
+                addWrapped(out, n, at: Int(t0 * sampleRate), count: Int((dur + 0.06) * sampleRate)) { k in
+                    let t = Double(k) / sampleRate
+                    var x = 0.0
+                    if t < dur {
+                        phase += f0 * (1 + (rise - 1) * t / dur) / sampleRate
+                        if phase >= 1 { phase -= 1; x = 1 }
+                    }
+                    let y = cw * y1 - rr * rr * y2 + x
+                    y2 = y1; y1 = y
+                    let env = t < dur ? sin(.pi * min(1, t / dur)) : 1
+                    return y * env * 0.012
+                }
+            }
+            // the rumble of the wheel on the ground: low-passed noise, cross-faded over the loop's seam
+            let over = Int(0.2 * sampleRate)
+            var lp = 0.0, lp2 = 0.0
+            var rumble = [Double](repeating: 0, count: n + over)
+            for i in 0..<(n + over) {
+                lp += (r() * 2 - 1 - lp) * 0.02
+                lp2 += (lp - lp2) * 0.05
+                rumble[i] = lp2
+            }
+            for i in 0..<over { let k = Double(i) / Double(over); rumble[i] = rumble[i] * k + rumble[n + i] * (1 - k) }
+            for i in 0..<n { out[i] += Float(rumble[i] * 0.2) }
+        }
+    }
+
+    /// The calaca's broom: a swish on each forward stroke (the broom swings twice per step cycle), with a
+    /// rustle of petals. Same loop length as `donkeyCart`, so the two keep the same pace.
+    static func broomSweep(cycle: Double) -> AVAudioPCMBuffer? {
+        let cycle = max(0.2, min(2, cycle))
+        return makeBuffer(seconds: 8 * cycle) { out, n in
+            var rng = SeededRandom(seed: 2011)
+            func r() -> Double { Double(rng.next()) }
+            for s in 0..<16 {
+                let t0 = (Double(s) * 0.5 + 0.12) * cycle + (r() - 0.5) * 0.01
+                let dur = cycle * 0.3, loud = 0.8 + 0.3 * r()
+                // band-passed noise whose centre falls as the bristles slow down
+                var low = 0.0, band = 0.0
+                addWrapped(out, n, at: Int(t0 * sampleRate), count: Int(dur * sampleRate)) { k in
+                    let t = Double(k) / sampleRate, u = t / dur
+                    let fc = 3200 - 1700 * u
+                    let f = 2 * sin(.pi * fc / sampleRate)
+                    let high = (r() * 2 - 1) - low - 0.9 * band
+                    band += f * high
+                    low += f * band
+                    let env = pow(sin(.pi * u), 2) * (1 - 0.4 * u)
+                    // petals: a few tiny ticks in the swish
+                    let tick = r() < 0.0015 ? (r() - 0.5) * 1.2 : 0
+                    return (band * 0.5 + tick) * env * loud
+                }
+            }
+        }
+    }
+
+    /// The donkey's bray (the cart's form of the horn): "hee-haw, hee-haw". The "hee" is drawn in, high and
+    /// thin; the "haw" pushed out, low, loud and rough. A buzzy source (harmonics up to 5 kHz) through two
+    /// formant resonances for each vowel.
+    static func donkeyBray() -> AVAudioPCMBuffer? {
+        return makeBuffer(seconds: 1.9) { out, n in
+            var rng = SeededRandom(seed: 315)
+            // (start, length, f0 from, f0 to, formant 1, formant 2, loudness, roughness)
+            let parts: [(Double, Double, Double, Double, Double, Double, Double, Double)] = [
+                (0.00, 0.30, 470, 560, 1150, 2700, 0.45, 0.10),
+                (0.34, 0.42, 210, 150, 720, 1150, 1.00, 0.35),
+                (0.84, 0.26, 450, 530, 1150, 2700, 0.40, 0.10),
+                (1.14, 0.48, 200, 135, 700, 1100, 0.95, 0.40),
+            ]
+            for p in parts {
+                let start = Int(p.0 * sampleRate), count = Int(p.1 * sampleRate)
+                var phase = 0.0
+                var l1 = 0.0, b1 = 0.0, l2 = 0.0, b2 = 0.0
+                let g1 = 2 * sin(.pi * p.4 / sampleRate), g2 = 2 * sin(.pi * p.5 / sampleRate)
+                var jitter = 0.0
+                for k in 0..<count where start + k < n {
+                    let t: Double = Double(k) / sampleRate, u: Double = t / p.1
+                    // the pitch rises (hee) or falls (haw) along a curve, with a little wobble
+                    let noise: Double = Double(rng.next()) * 2 - 1
+                    jitter += (noise - jitter) * 0.002
+                    let glide: Double = p.2 + (p.3 - p.2) * sin(Double.pi / 2 * u)
+                    let wobble: Double = 1 + 0.025 * sin(2 * Double.pi * 6 * t) + 0.05 * jitter
+                    let f0: Double = glide * wobble
+                    phase += f0 / sampleRate
+                    if phase >= 1 { phase -= 1 }
+                    var src = 0.0
+                    let harmonics = max(1, Int(5000 / f0))
+                    for h in 1...harmonics { src += sin(2 * Double.pi * Double(h) * phase) / Double(h) }
+                    // roughness: the voice flutters at about 28 Hz
+                    let flutter: Double = 0.5 + 0.5 * sin(2 * Double.pi * 28 * t)
+                    src *= 1 - p.7 * flutter
+                    let h1: Double = src - l1 - 0.25 * b1; b1 += g1 * h1; l1 += g1 * b1
+                    let h2: Double = src - l2 - 0.3 * b2; b2 += g2 * h2; l2 += g2 * b2
+                    let env: Double = min(1, t / 0.03) * min(1, (p.1 - t) / 0.06)
+                    let voice: Double = b1 * 0.6 + b2 * 0.35 + src * 0.05
+                    out[start + k] += Float(voice * env * p.6 * 0.3)
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ geese (autumn's flyer)
 
     /// The two moods of a flock of geese passing over; each trip picks one (alone twice as often as in wind).
@@ -237,8 +405,11 @@ enum Synth {
     /// The flock itself is a recording (assets/lyd/gaes-flok.wav, see KILDER.md there; copied into the app's
     /// Resources by the build scripts): synthesized calls sounded far too artificial. It is the project's one
     /// sound file. Mixed to mono at the synth's sample rate, peak 0.6. Nil if the file is missing: no sound then.
-    private static let gooseRecording: [Float]? = {
-        guard let url = Bundle.main.url(forResource: "gaes-flok", withExtension: "wav"),
+    private static let gooseRecording: [Float]? = recording("gaes-flok")
+
+    /// A recording from the app's Resources (assets/lyd), mixed to mono at the synth's sample rate, peak 0.6.
+    private static func recording(_ name: String) -> [Float]? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "wav"),
               let file = try? AVAudioFile(forReading: url) else { return nil }
         let fmt = file.processingFormat
         let frames = AVAudioFrameCount(file.length)
@@ -261,7 +432,42 @@ enum Synth {
         }
         if peak > 0 { let k = 0.6 / peak; for i in 0..<outN { r[i] *= k } }
         return r
+    }
+
+    // ------------------------------------------------------------------ the Rhineland wagon's band (a recording)
+
+    /// What the Rhineland carnival's wagon plays: a real village brass band, because four synthesized marches
+    /// (the last of them FM brass, `marchBand` below) never came to sound like brass (REL 2026-11-25). It is an
+    /// excerpt of the Hannerl Polka played by Blaskapelle Franz Stremnitzer (CC BY 3.0; source, licence and how
+    /// it was cut in assets/lyd/KILDER.md; the credit is shown from the menu, see Licenses.swift).
+    /// Nil if the file is missing: the synthesized march plays then.
+    static func rheinBand() -> AVAudioPCMBuffer? {
+        guard let rec = recording("hannerl-polka"), rec.count > 1000 else { return marchBand() }
+        return makeBuffer(seconds: Double(rec.count) / sampleRate) { out, n in
+            for i in 0..<min(n, rec.count) { out[i] = rec[i] }
+        }
+    }
+
+    /// Where every beat of that excerpt falls, in seconds from its start (found by tools/takt.py: a band never
+    /// keeps one tempo exactly, and the walkers step on the band's beats, not on a clock's). The last number is
+    /// the excerpt's length, where the first beat comes round again. Nil without the recording.
+    static let rheinBeats: [Double]? = {
+        guard Bundle.main.url(forResource: "hannerl-polka", withExtension: "wav") != nil,
+              let url = Bundle.main.url(forResource: "hannerl-polka", withExtension: "takt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let t = text.split(separator: "\n").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard t.count > 8, zip(t, t.dropFirst()).allSatisfy({ $0 < $1 }) else { return nil }
+        return t
     }()
+
+    /// The beat number (whole numbers on the beats) at `position` seconds into the excerpt.
+    static func rheinBeat(at position: Double) -> Double? {
+        guard let t = rheinBeats else { return nil }
+        let p = max(t[0], min(t[t.count - 1], position))
+        var lo = 0, hi = t.count - 1
+        while hi - lo > 1 { let m = (lo + hi) / 2; if t[m] <= p { lo = m } else { hi = m } }
+        return Double(lo) + (p - t[lo]) / (t[hi] - t[lo])
+    }
 
     /// One seamless loop of geese calling, as long as the recording: 0 = the flock alone, 1 = farther off
     /// (quieter and duller) over synthesized gusts of wind.
@@ -492,6 +698,470 @@ enum Synth {
         // tiny fades at the loop seam
         let fade = Int(0.01 * sampleRate)
         for i in 0..<fade { let k = Float(i) / Float(fade); out[i] *= k; out[n - 1 - i] *= k }
+        return buf
+    }
+
+    // ------------------------------------------------------------------ halloween
+    /// The witch's tune: an original slow waltz in A minor (8 bars of 3/4, about 10 s, looping), sung by a thin
+    /// wavering voice that slides from note to note (like a theremin) over a low organ holding the bar's root and
+    /// fifth. Written for JuleHygge, so it is free of rights.
+    static func witchTune() -> AVAudioPCMBuffer? {
+        let beat = 0.42
+        let E4 = 64, Gs4 = 68, A4 = 69, B4 = 71, C5 = 72, D5 = 74, E5 = 76
+        let melody: [(Int, Double)] = [
+            (E5, 2), (C5, 1),   (D5, 2), (B4, 1),   (C5, 1), (B4, 1), (A4, 1),   (E4, 3),
+            (A4, 2), (C5, 1),   (B4, 2), (Gs4, 1),  (A4, 3),                     (0, 3),
+        ]
+        let roots = [45, 40, 45, 40, 41, 40, 45, 45]
+        func freq(_ midi: Int) -> Double { 440 * pow(2, Double(midi - 69) / 12) }
+        let total = melody.reduce(0) { $0 + $1.1 } * beat
+        return makeBuffer(seconds: total) { out, n in
+            // the voice: the pitch glides toward each note, with a slow vibrato that deepens as the note is held
+            var phase = 0.0, pitch = freq(melody[0].0), level = 0.0
+            var noteStart = 0.0, idx = 0, noteEnd = melody[0].1 * beat
+            for i in 0..<n {
+                let t = Double(i) / sampleRate
+                while t >= noteEnd && idx < melody.count - 1 { idx += 1; noteStart = noteEnd; noteEnd += melody[idx].1 * beat }
+                let note = melody[idx].0
+                let held = t - noteStart, left = noteEnd - t
+                if note > 0 { pitch += (freq(note) - pitch) * 0.0009 }
+                let want = note > 0 ? min(1, held / 0.06) * min(1, left / 0.09) : 0
+                level += (want - level) * 0.002
+                let vibrato = 1 + 0.008 * min(1, held / 0.35) * sin(2 * .pi * 5.6 * t)
+                phase += pitch * vibrato / sampleRate
+                if phase >= 1 { phase -= 1 }
+                let voice = sin(2 * .pi * phase) + 0.16 * sin(4 * .pi * phase) + 0.05 * sin(6 * .pi * phase)
+                out[i] += Float(voice * level * 0.34)
+            }
+            // the organ: root and fifth per bar, soft, swelling in and out so the loop has no click
+            for (b, root) in roots.enumerated() {
+                let start = Int(Double(b * 3) * beat * sampleRate), count = Int(3 * beat * sampleRate)
+                let f = freq(root)
+                for k in 0..<count where start + k < n {
+                    let t = Double(k) / sampleRate, u = Double(k) / Double(count)
+                    let env = min(1, u / 0.12) * min(1, (1 - u) / 0.12)
+                    var v = 0.0
+                    for (mult, amp) in [(1.0, 1.0), (1.5, 0.55), (2.0, 0.4), (3.0, 0.18), (4.0, 0.1)] { v += amp * sin(2 * .pi * f * mult * t) }
+                    out[start + k] += Float(v * env * 0.1)
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ karneval
+    /// The band truck's drums: a samba batucada, two bars of 2/4 at 120 beats a minute (4 s, looping; the same
+    /// beat the walkers step to, Controller.beat). An original pattern for the instruments of a bateria: the low
+    /// surdo on the second beat of each bar with a softer answer on the first, the snare (caixa) running in
+    /// sixteenths with accents, the small tamborim in its off-beat figure, two bells (agogô) high and low, a shaker
+    /// throughout, and a whistle that calls at the start. Written for JuleHygge, so it is free of rights.
+    static func batucada() -> AVAudioPCMBuffer? {
+        let step = 0.125, steps = 32
+        return makeBuffer(seconds: step * Double(steps)) { out, n in
+            var rng = SeededRandom(seed: 2027)
+            func noise() -> Double { Double(rng.next()) * 2 - 1 }
+            func add(_ t0: Double, _ len: Double, _ f: (Double) -> Double) {
+                let start = Int(t0 * sampleRate), count = Int(len * sampleRate)
+                for k in 0..<count {
+                    let i = (start + k) % n   // (a hit near the end rings on into the start: the loop has no seam)
+                    out[i] += Float(f(Double(k) / sampleRate))
+                }
+            }
+            for s in 0..<steps {
+                let t = Double(s) * step, inBar = s % 16
+                // surdo: a deep drum, its pitch dropping a little as it rings
+                if inBar == 4 || inBar == 12 { add(t, 0.5) { x in 0.55 * exp(-x * 6) * sin(2 * .pi * (62 + 18 * exp(-x * 30)) * x) } }
+                if inBar == 0 || inBar == 8 { add(t, 0.3) { x in 0.28 * exp(-x * 14) * sin(2 * .pi * (78 + 14 * exp(-x * 30)) * x) } }
+                // caixa: sixteenths of filtered noise, accented on the off-beats
+                let accent = [1.0, 0.35, 0.5, 0.8][s % 4]
+                var last = 0.0
+                add(t, 0.07) { x in
+                    let v = noise(); let hp = v - last; last = v
+                    return 0.16 * accent * exp(-x * 60) * hp
+                }
+                // tamborim: a dry high tap in the figure of a telecoteco
+                if [0, 3, 6, 10, 12, 15].contains(inBar) {
+                    add(t, 0.06) { x in 0.2 * exp(-x * 70) * (sin(2 * .pi * 1900 * x) + 0.5 * sin(2 * .pi * 2850 * x)) }
+                }
+                // agogô: two bells, high and low
+                if [2, 6, 9, 14].contains(inBar) {
+                    let f = inBar == 2 || inBar == 9 ? 880.0 : 660.0
+                    add(t, 0.25) { x in 0.12 * exp(-x * 12) * (sin(2 * .pi * f * x) + 0.4 * sin(2 * .pi * f * 2.76 * x)) }
+                }
+                // shaker: soft hiss on every sixteenth
+                add(t, 0.05) { x in 0.05 * (s % 2 == 0 ? 1 : 0.6) * sin(.pi * min(1, x / 0.05)) * noise() }
+            }
+            // the whistle at the start: three short calls, each with the pea's trill
+            for (t, len) in [(0.0, 0.12), (0.25, 0.12), (0.5, 0.3)] {
+                add(t, len) { x in
+                    let env = min(1, x / 0.01) * min(1, (len - x) / 0.02)
+                    return 0.1 * env * sin(2 * .pi * 2700 * x + 2.5 * sin(2 * .pi * 38 * x))
+                }
+            }
+        }
+    }
+
+    /// The Rhineland's wagon: a brass band playing a march of our own, eight bars of 4/4 at 120 beats a minute (16 s,
+    /// looping; the same beat the walkers step to). Written for JuleHygge, so it is free of rights: no carnival
+    /// song is quoted.
+    ///
+    /// The first version (one voice to a part, every note alike and exactly on the beat) sounded thin and
+    /// mechanical (REL 2026-11-25). What makes this one a band:
+    /// - every part is several players, a few cents apart and a few milliseconds apart, so they beat and blur;
+    /// - the instruments are a brass band's: trumpets with the tune, flugelhorns a third below them, trombones
+    ///   holding the chord, horns off the beat, three tubas and a euphonium on it, and a glint of glockenspiel (a
+    ///   marching band's lyre); their tone is FM brass, see `brass` below;
+    /// - nobody plays like a clock: each note is a little early or late and a little louder or softer, and the
+    ///   first beat of a bar is leaned on;
+    /// - the drums are a snare with a roll into each phrase, a big drum and a cymbal with it;
+    /// - and the whole band stands in a little room (a short reverb, run round the loop so it has no seam).
+    static func marchBand() -> AVAudioPCMBuffer? {
+        let beat = 0.5
+        func freq(_ midi: Int) -> Double { 440 * pow(2, Double(midi - 69) / 12) }
+        // per bar: the tuba's root, and the chord's three notes
+        let C = (36, [55, 60, 64]), Fm = (41, [57, 60, 65]), G = (43, [55, 59, 62])
+        let bars = [C, Fm, G, C, C, G, Fm, C]
+        // the tune, in eighths: (note, length); two phrases of four bars
+        let melody: [(Int, Int)] = [
+            (67, 2), (72, 2), (76, 2), (79, 2),   (81, 3), (79, 1), (77, 2), (72, 2),
+            (74, 2), (79, 2), (77, 1), (76, 1), (74, 2),   (72, 2), (76, 2), (72, 3), (0, 1),
+            (76, 2), (79, 2), (84, 2), (79, 2),   (83, 3), (81, 1), (79, 2), (74, 2),
+            (81, 2), (77, 2), (79, 1), (81, 1), (83, 2),   (84, 2), (79, 2), (72, 3), (0, 1)]
+        /// The note a third below in C major (the second trumpet).
+        func thirdBelow(_ midi: Int) -> Int {
+            let scale = [0, 2, 4, 5, 7, 9, 11]
+            let octave = midi / 12, degree = scale.firstIndex(of: midi % 12) ?? 0
+            let d = degree - 2
+            return d >= 0 ? octave * 12 + scale[d] : (octave - 1) * 12 + scale[d + 7]
+        }
+        return makeBuffer(seconds: beat * 32) { out, n in
+            var rng = SeededRandom(seed: 1111)
+            func rnd() -> Double { Double(rng.next()) }
+            var dry = [Double](repeating: 0, count: n)
+            func add(_ t0: Double, _ len: Double, _ f: (Double) -> Double) {
+                var start = Int(t0 * sampleRate) % n
+                if start < 0 { start += n }
+                let count = Int(len * sampleRate)
+                for k in 0..<count { dry[(start + k) % n] += f(Double(k) / sampleRate) }   // (a note near the end rings on into the start)
+            }
+            /// One part: `players` of them on the same note, each a few cents and a few milliseconds off the others.
+            ///
+            /// The tone is Chowning's FM brass (1973), which rests on Risset's analysis of the trumpet: a brass
+            /// note's overtones are not a fixed set, they spread upward as the note gets louder and draw in again as
+            /// it dies, and the low ones speak first. A carrier and a modulator at the same frequency give every
+            /// harmonic, and the modulation index, which sets how far up they reach, follows the note's own loudness
+            /// envelope: a quick attack that overshoots, a fall to about three quarters, and a release. `bright` is the
+            /// index at the peak as a share of 6 (a trumpet about 5, a flugelhorn or horn about 3, a tuba under 3).
+            /// The two versions before this added sine overtones in fixed proportions, which is how an organ pipe or a
+            /// flute sounds however the proportions are chosen: "church organ or flute" (REL 2026-11-25).
+            func brass(_ t0: Double, _ midi: Int, _ len: Double, _ amp: Double, bright: Double, players: Int, accent: Double = 1) {
+                for player in 0..<players {
+                    let cents = (rnd() - 0.5) * 14 + Double(player - players / 2) * 5
+                    let f = freq(midi) * pow(2, cents / 1200)
+                    let late = (rnd() - 0.35) * 0.022, loud = amp * accent * (0.8 + rnd() * 0.4) / Double(players).squareRoot()
+                    let vibrato = len > 0.45 ? 0.003 + rnd() * 0.002 : 0, rate = 5.2 + rnd() * 0.8
+                    let top = bright * 6 * (0.9 + rnd() * 0.2) * min(1.15, accent)
+                    let total = len + 0.05
+                    let attack = min(0.07, total * 0.3), release = min(0.09, total * 0.3)
+                    var phase = rnd() * 6.28, drift = 0.0
+                    add(t0 + late, total) { x in
+                        // the loudness envelope, which the index follows
+                        var e = x < attack ? x / attack : 0.75 + 0.25 * exp(-(x - attack) / 0.07)
+                        if x > total - release { e *= max(0, (total - x) / release) }
+                        // (the lips never hold a note dead still)
+                        drift += ((rnd() - 0.5) * 0.012 - drift) * 0.004
+                        let wobble = vibrato * min(1, x / 0.3) * sin(2 * .pi * rate * x)
+                        phase += 2 * .pi * f * (1 + wobble + drift) / sampleRate
+                        return loud * e * sin(phase + top * e * sin(phase))
+                    }
+                }
+            }
+            func noise() -> Double { rnd() * 2 - 1 }
+            func snare(_ t0: Double, _ amp: Double) {
+                var last = 0.0
+                add(t0 + (rnd() - 0.5) * 0.008, 0.14) { x in
+                    let w = noise(); let hp = w - last * 0.6; last = w
+                    return amp * (exp(-x * 34) * hp * 0.8 + exp(-x * 50) * sin(2 * .pi * 190 * x) * 0.5)
+                }
+            }
+            for (b, bar) in bars.enumerated() {
+                let t = Double(b) * 4 * beat
+                for q in 0..<4 {
+                    let tq = t + Double(q) * beat
+                    // the tuba on the beats: root and fifth, the first of the bar leaned on
+                    // (three tubas, and a euphonium an octave above them: so low a note is hardly heard on small
+                    // loudspeakers without it. REL asked for more tuba, 2026-11-25)
+                    let low = bar.0 + (q % 2 == 0 ? 0 : 7)
+                    brass(tq, low, beat * 0.9, 0.4, bright: 0.42, players: 3, accent: q == 0 ? 1.2 : 1)
+                    brass(tq, low + 12, beat * 0.85, 0.14, bright: 0.4, players: 1)
+                    // on the last beat of a bar the tubas walk up to the next one
+                    if q == 3 { brass(tq + beat / 2, low + 2, beat * 0.42, 0.26, bright: 0.42, players: 2) }
+                    // the horns off the beat
+                    for note in bar.1 { brass(tq + beat / 2, note, beat * 0.3, 0.055, bright: 0.5, players: 2) }
+                    // the big drum on every beat, heavier on one and three, with the cymbal
+                    let heavy = q % 2 == 0 ? 1.0 : 0.55
+                    add(tq, 0.32) { x in 0.3 * heavy * exp(-x * 11) * sin(2 * .pi * (54 + 22 * exp(-x * 28)) * x) }
+                    var held = 0.0
+                    add(tq + 0.004, 0.5) { x in
+                        let w = noise(); let hp = w - held; held = w
+                        return 0.035 * heavy * exp(-x * 7) * hp
+                    }
+                    // the snare: a tap on every eighth, a crack on two and four
+                    snare(tq, q % 2 == 1 ? 0.2 : 0.07)
+                    snare(tq + beat / 2, 0.06)
+                }
+                // trombones hold the chord, swelling a little through the bar
+                for note in bar.1 { brass(t, note - 12, beat * 3.7, 0.04, bright: 0.6, players: 1) }
+                // a roll into the next phrase, growing
+                if b % 4 == 3 { for r in 0..<8 { snare(t + 3 * beat + Double(r) * beat / 8, 0.05 + 0.02 * Double(r)) } }
+            }
+            var at = 0.0
+            for (i, (note, len)) in melody.enumerated() {
+                let dur = Double(len) * beat / 2
+                if note > 0 {
+                    let onBar = Int((at / beat).rounded()) % 4 == 0 && at.truncatingRemainder(dividingBy: beat) < 0.01
+                    // short notes are played short, long ones held
+                    let held = len >= 2 ? dur * 0.9 : dur * 0.7
+                    // (the trumpets play it in their middle register, an octave under where it is written here: up
+                    // high it was shrill and thin)
+                    brass(at, note - 12, held, 0.17, bright: 0.85, players: 3, accent: onBar ? 1.15 : 1)
+                    brass(at, thirdBelow(note) - 12, held, 0.1, bright: 0.55, players: 2)
+                    // the glockenspiel on top, only a glint (louder, its pure tones were part of the flute sound)
+                    let f = freq(note + 12), ring = 0.011 * (0.8 + rnd() * 0.4)
+                    add(at + (rnd() - 0.5) * 0.01, 0.6) { x in
+                        ring * (exp(-x * 7) * sin(2 * .pi * f * x) + 0.4 * exp(-x * 12) * sin(2 * .pi * f * 2.76 * x) + 0.2 * exp(-x * 20) * sin(2 * .pi * f * 5.4 * x))
+                    }
+                }
+                _ = i
+                at += dur
+            }
+            // the room: four short echoes fed back on themselves, run twice round the loop (the second time round
+            // it carries the tail of the first, so the loop has no seam)
+            var wet = [Double](repeating: 0, count: n)
+            for (delay, gain) in [(1310, 0.74), (1637, 0.72), (1811, 0.70), (1999, 0.68)] {
+                var line = [Double](repeating: 0, count: delay)
+                var p = 0
+                for i in 0..<(2 * n) {
+                    let y = dry[i % n] + line[p] * gain
+                    line[p] = y
+                    p = (p + 1) % delay
+                    if i >= n { wet[i - n] += y * 0.25 }
+                }
+            }
+            for i in 0..<n { out[i] = Float(dry[i] * 0.82 + wet[i] * 0.2) }
+        }
+    }
+
+    // ------------------------------------------------------------------ nytår
+    /// New Year's tune, to the rockets: "Auld Lang Syne", verse and refrain (16 bars of 4/4, about 29 s, looping).
+    /// The melody is traditional (Scottish, 18th century) and free of rights; this arrangement is ours: a soft
+    /// reed voice like an accordion over a slow bass and a held chord.
+    static func auldLangSyne() -> AVAudioPCMBuffer? {
+        let beat = 0.46
+        let C4 = 60, D4 = 62, F4 = 65, G4 = 67, A4 = 69, C5 = 72, D5 = 74
+        // every bar is a dotted quarter, an eighth and two quarters; the long notes take three beats, and the
+        // fourth is the upbeat to the next line
+        let melody: [(Int, Double)] = [
+            (F4, 1.5), (F4, 0.5), (F4, 1), (A4, 1),   (G4, 1.5), (F4, 0.5), (G4, 1), (A4, 1),
+            (F4, 1.5), (F4, 0.5), (A4, 1), (C5, 1),   (D5, 3), (D5, 1),
+            (C5, 1.5), (A4, 0.5), (A4, 1), (F4, 1),   (G4, 1.5), (F4, 0.5), (G4, 1), (A4, 1),
+            (F4, 1.5), (D4, 0.5), (D4, 1), (C4, 1),   (F4, 3), (D5, 1),
+            (C5, 1.5), (A4, 0.5), (A4, 1), (F4, 1),   (G4, 1.5), (F4, 0.5), (G4, 1), (D5, 1),
+            (C5, 1.5), (A4, 0.5), (A4, 1), (C5, 1),   (D5, 3), (D5, 1),
+            (C5, 1.5), (A4, 0.5), (A4, 1), (F4, 1),   (G4, 1.5), (F4, 0.5), (G4, 1), (A4, 1),
+            (F4, 1.5), (D4, 0.5), (D4, 1), (C4, 1),   (F4, 3), (C4, 1),
+        ]
+        // one chord a bar: F, C, F, B flat | F, C, B flat, F, twice (root, third, fifth)
+        let F = [41, 57, 60], Cc = [36, 55, 60], Bb = [34, 58, 62]
+        let chords = [F, Cc, F, Bb, F, Cc, Bb, F, F, Cc, F, Bb, F, Cc, Bb, F]
+        func freq(_ midi: Int) -> Double { 440 * pow(2, Double(midi - 69) / 12) }
+        let total = melody.reduce(0) { $0 + $1.1 } * beat
+        return makeBuffer(seconds: total) { out, n in
+            // the melody: two reeds a few cents apart (their slow beating is the accordion's tremolo)
+            var t0 = 0.0
+            for (note, len) in melody {
+                let f = freq(note), dur = len * beat
+                let start = Int(t0 * sampleRate), count = Int(dur * sampleRate)
+                for k in 0..<count where start + k < n {
+                    let t = Double(k) / sampleRate, left = dur - t
+                    let env = min(1, t / 0.035) * min(1, left / 0.07) * (0.85 + 0.15 * exp(-t * 2.5))
+                    var v = 0.0
+                    for (mult, amp) in [(1.0, 1.0), (2.0, 0.42), (3.0, 0.2), (4.0, 0.1), (5.0, 0.05)] {
+                        v += amp * (sin(2 * .pi * f * mult * t) + 0.8 * sin(2 * .pi * f * 1.006 * mult * t))
+                    }
+                    out[start + k] += Float(v * env * 0.085)
+                }
+                t0 += dur
+            }
+            // the left hand: the root on the first beat, the chord on the second and fourth, each bar fading in
+            // and out so the loop has no click
+            for (b, chord) in chords.enumerated() {
+                let barStart = Double(b * 4) * beat
+                func tone(_ at: Double, _ midi: Int, _ len: Double, _ amp: Double) {
+                    let f = freq(midi)
+                    let start = Int((barStart + at * beat) * sampleRate), count = Int(len * beat * sampleRate)
+                    for k in 0..<count where start + k < n {
+                        let t = Double(k) / sampleRate, u = Double(k) / Double(count)
+                        let env = min(1, t / 0.02) * (1 - u) * (1 - u)
+                        out[start + k] += Float(amp * env * (sin(2 * .pi * f * t) + 0.35 * sin(4 * .pi * f * t) + 0.12 * sin(6 * .pi * f * t)))
+                    }
+                }
+                tone(0, chord[0], 2.2, 0.2)
+                tone(2, chord[0] + 7, 1.8, 0.12)
+                for at in [1.0, 3.0] { tone(at, chord[1], 0.9, 0.06); tone(at, chord[2], 0.9, 0.06) }
+            }
+        }
+    }
+
+    /// Midnight: twelve strokes of a tower bell, one every 1.3 s, each ringing on under the next. The partials are
+    /// a bell's (hum, prime, minor third, fifth, octave and above), the low ones ringing longest.
+    static func midnightBell() -> AVAudioPCMBuffer? {
+        let gap = 1.3
+        return makeBuffer(seconds: gap * 12 + 4.5) { out, n in
+            let f = 233.0
+            let partials: [(Double, Double, Double)] = [(0.5, 0.55, 0.55), (1, 1, 0.9), (1.19, 0.6, 1.3), (1.5, 0.35, 1.8), (2, 0.5, 2.2), (2.74, 0.22, 3.2), (4.07, 0.12, 5)]
+            for s in 0..<12 {
+                let start = Int(Double(s) * gap * sampleRate), count = Int(5.5 * sampleRate)
+                for k in 0..<count where start + k < n {
+                    let t = Double(k) / sampleRate
+                    var v = 0.0
+                    for (mult, amp, decay) in partials { v += amp * exp(-t * decay) * sin(2 * .pi * f * mult * t) }
+                    // the clapper's knock
+                    v += 0.5 * exp(-t * 60) * sin(2 * .pi * 1300 * t)
+                    out[start + k] += Float(v * min(1, t / 0.003) * 0.16)
+                }
+            }
+            let fade = Int(0.6 * sampleRate)
+            for i in 0..<fade where n - 1 - i >= 0 { out[n - 1 - i] *= Float(i) / Float(fade) }
+        }
+    }
+
+    /// The wind Halloween's ghosts blow the leaves away with: a hollow rush of air that rises and falls, and under
+    /// it two wavering "oooo" voices a third apart. A 4 s loop: every tone and every swell is a whole number of
+    /// cycles in it, and the air is made a little longer and faded into its own start, so there is no seam.
+    static func ghostWind() -> AVAudioPCMBuffer? {
+        let len = 4.0
+        return makeBuffer(seconds: len) { out, n in
+            var rng = SeededRandom(seed: 3110)
+            let over = Int(0.3 * sampleRate)
+            var air = [Double](repeating: 0, count: n + over)
+            var low = 0.0, band = 0.0
+            for i in 0..<(n + over) {
+                let t = Double(i) / sampleRate
+                // a resonance that slides up and down between about 350 and 900 Hz
+                let fc = 620 + 280 * sin(2 * .pi * 0.5 * t)
+                let f = 2 * sin(.pi * fc / sampleRate)
+                let high = (Double(rng.next()) * 2 - 1) - low - 0.35 * band
+                band += f * high
+                low += f * band
+                air[i] = band * (0.6 + 0.4 * sin(2 * .pi * 0.25 * t))
+            }
+            for i in 0..<over { let k = Double(i) / Double(over); air[i] = air[i] * k + air[n + i] * (1 - k) }
+            for i in 0..<n {
+                let t = Double(i) / sampleRate
+                let swell = 0.5 + 0.5 * sin(2 * .pi * 0.25 * t - 1)
+                let vib = 1 + 0.012 * sin(2 * .pi * 5 * t)
+                let voices = sin(2 * .pi * 330 * vib * t) + 0.8 * sin(2 * .pi * 392 * vib * t + 1) + 0.25 * sin(2 * .pi * 660 * vib * t)
+                out[i] = Float(air[i] * 0.22 + voices * swell * 0.035)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ de dødes dag
+    /// The butterflies' tune: an original little waltz in D minor (16 bars of 3/4, about 18 s, looping) in the
+    /// style of a Mexican son: the melody on a marimba (long notes rolled, as marimba players do) over a guitar
+    /// that plays the bass on the first beat and strums the chord on the second and third (down, up, down).
+    /// Written for JuleHygge, so it is free of rights.
+    static func muertosSon() -> AVAudioPCMBuffer? {
+        let beat = 0.38
+        let A4 = 69, Cs5 = 73, C5 = 72, D5 = 74, E5 = 76, F5 = 77, G5 = 79, A5 = 81, Bb5 = 82, C6 = 84, D6 = 86
+        let melody: [(Int, Double)] = [
+            (A4, 1), (D5, 1), (F5, 1),            (A5, 2), (G5, 0.5), (F5, 0.5),
+            (E5, 1.5), (F5, 0.5), (G5, 1),        (A5, 2), (0, 1),
+            (F5, 1), (E5, 0.5), (D5, 0.5), (F5, 1), (A5, 1), (D6, 1), (A5, 1),
+            (Bb5, 1), (A5, 0.5), (G5, 0.5), (F5, 1), (E5, 2), (0, 1),
+            (C5, 1), (F5, 1), (A5, 1),            (C6, 2), (A5, 1),
+            (Bb5, 1), (G5, 1), (E5, 1),           (E5, 1), (G5, 1), (Bb5, 1),
+            (A5, 1.5), (G5, 0.5), (F5, 1),        (F5, 1), (E5, 0.5), (D5, 0.5), (A5, 1),
+            (G5, 1), (E5, 1), (Cs5, 1),           (D5, 2), (0, 1),
+        ]
+        // the guitar's chords, lowest string first (the first note is the bass)
+        let Dm = [50, 57, 62, 65], A7 = [45, 52, 55, 61, 64], Gm = [43, 50, 55, 58, 62], Fmaj = [41, 48, 53, 57, 60], C7 = [48, 52, 58, 60, 64]
+        let chords = [Dm, Dm, A7, A7, Dm, Dm, Gm, A7, Fmaj, Fmaj, C7, C7, Gm, Dm, A7, Dm]
+        let totalBeats = melody.reduce(0) { $0 + $1.1 }
+        let n = Int(totalBeats * beat * sampleRate)
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
+              let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)) else { return nil }
+        buf.frameLength = AVAudioFrameCount(n)
+        let out = buf.floatChannelData![0]
+        for i in 0..<n { out[i] = 0 }
+        func freq(_ midi: Int) -> Double { 440 * pow(2, Double(midi - 69) / 12) }
+        var rng = SeededRandom(seed: 1102)
+
+        /// One marimba stroke: the bar's fundamental with its 4th and 10th partials (a marimba bar is tuned so),
+        /// all dying fast, plus a soft knock of the mallet. Wraps round the loop's end, so the seam is clean.
+        func strike(_ t0: Double, _ midi: Int, _ amp: Double) {
+            let f = freq(midi)
+            let start = Int(t0 * sampleRate), count = Int(1.2 * sampleRate)
+            for k in 0..<count {
+                let t = Double(k) / sampleRate
+                let env = min(1, t / 0.002)
+                var v = exp(-t * 4.5) * sin(2 * .pi * f * t)
+                v += 0.22 * exp(-t * 14) * sin(2 * .pi * f * 4 * t)
+                v += 0.05 * exp(-t * 30) * sin(2 * .pi * f * 10 * t)
+                v += 0.15 * exp(-t * 300) * sin(2 * .pi * 180 * t)
+                out[(start + k) % n] += Float(v * env * amp)
+            }
+        }
+
+        /// One plucked string (Karplus-Strong): a burst of soft noise circulating in a delay line one period
+        /// long, averaged a little each round, so it rings and darkens like a nylon string.
+        func pluck(_ t0: Double, _ midi: Int, _ amp: Double, _ len: Double) {
+            let period = max(2, Int(sampleRate / freq(midi)))
+            var line = [Double](repeating: 0, count: period)
+            var prev = 0.0
+            for i in 0..<period { let r = Double(rng.next()) * 2 - 1; prev = prev * 0.5 + r * 0.5; line[i] = prev }
+            let start = Int(t0 * sampleRate), count = Int(len * sampleRate)
+            var i = 0
+            for k in 0..<count {
+                let j = i % period, j2 = (i + 1) % period
+                let v = line[j]
+                line[j] = 0.4985 * (line[j] + line[j2])
+                let fadeOut = k > count - 800 ? Double(count - k) / 800 : 1
+                out[(start + k) % n] += Float(v * amp * fadeOut)
+                i += 1
+            }
+        }
+
+        func strum(_ t0: Double, _ chord: [Int], down: Bool, _ amp: Double) {
+            let strings = down ? Array(chord.dropFirst()) : Array(chord.suffix(3).reversed())
+            for (k, m) in strings.enumerated() { pluck(t0 + Double(k) * 0.011, m, amp, beat * 1.4) }
+        }
+
+        // melody: short notes struck once, long ones rolled
+        var t = 0.0
+        for (note, len) in melody {
+            if note > 0 {
+                if len >= 1.5 {
+                    var r = 0.0
+                    while r < len * beat - 0.1 { strike(t + r, note, r == 0 ? 0.30 : 0.17); r += 0.085 }
+                } else {
+                    strike(t, note, 0.30)
+                }
+            }
+            t += len * beat
+        }
+        // guitar: bass on 1, strum down on 2, up on the "and", down on 3
+        for (b, chord) in chords.enumerated() {
+            let t0 = Double(b * 3) * beat
+            pluck(t0, chord[0], 0.38, beat * 2.2)
+            strum(t0 + beat, chord, down: true, 0.16)
+            strum(t0 + beat * 1.5, chord, down: false, 0.10)
+            strum(t0 + beat * 2, chord, down: true, 0.14)
+        }
+
+        var peak: Float = 0
+        for i in 0..<n { peak = max(peak, abs(out[i])) }
+        if peak > 0.9 { let k = 0.9 / peak; for i in 0..<n { out[i] *= k } }
         return buf
     }
 }

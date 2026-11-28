@@ -39,6 +39,11 @@ pub struct Elf {
     meet_timer: f32,
     meet_cooldown: f32,
     meet_with: Option<u64>,
+    /// Magic past the children's snowman: gone for `magic` seconds, then back at `magic_to`. `zone_bumps` counts
+    /// the turns at the play zone since the last time.
+    magic: f32,
+    magic_to: f32,
+    zone_bumps: i32,
     tunic: Argb,
     mitten: Argb,
     gift: Argb,
@@ -47,6 +52,7 @@ pub struct Elf {
 impl Elf {
     fn free_to_meet(&self) -> bool {
         self.state == ElfState::Walk
+            && self.magic <= 0.0
             && self.meet_timer <= 0.0
             && self.meet_cooldown <= 0.0
             && !self.entering
@@ -57,6 +63,11 @@ impl Elf {
     /// Which way it walks: -1 left, 1 right (used to hand it to the neighbouring screen).
     pub fn dir(&self) -> f32 {
         self.dir
+    }
+
+    /// Walking over to the neighbouring screen by its own choice (not sent away): its place goes with it.
+    pub fn crossing(&self) -> bool {
+        self.crossing
     }
 }
 
@@ -74,11 +85,16 @@ impl Layer {
         std::mem::take(&mut self.outgoing)
     }
 
-    /// An elf arriving from the neighbouring screen walks in at the matching edge.
+    /// Elves on their way over to the neighbour in that direction: decided, not handed over yet.
+    pub fn elves_crossing(&self, dir: f32) -> i32 {
+        self.elves.iter().filter(|e| e.crossing && e.dir * dir > 0.0).count() as i32
+    }
+
+    /// An elf arriving from the neighbouring screen walks in at the matching edge. One that was sent away keeps
+    /// walking, across this screen and out (it is not counted here).
     pub fn receive_elf(&mut self, mut e: Elf, from_scale: f32) {
         let s = self.s;
         e.crossing = false;
-        e.leaving = false;
         e.entering = true;
         e.state = ElfState::Walk;
         e.speed = e.speed / from_scale * s;
@@ -133,6 +149,9 @@ impl Layer {
             meet_timer: 0.0,
             meet_cooldown: 0.0,
             meet_with: None,
+            magic: 0.0,
+            magic_to: 0.0,
+            zone_bumps: 0,
             tunic,
             mitten,
             gift,
@@ -160,7 +179,11 @@ impl Layer {
                 (o + o.signum()).clamp(-2, 2)
             };
         }
-        let target = if st.elves { (st.elf_count + self.elf_offset).max(1) as usize } else { 0 };
+        // a lent or borrowed place is forgotten when there is no neighbour any more (or no elves)
+        if !st.elves || (!self.neighbor_left && !self.neighbor_right) {
+            self.elf_balance = 0;
+        }
+        let target = if st.elves { ((st.elf_count + self.elf_offset).max(1) + self.elf_balance).max(1) as usize } else { 0 };
         let staying = self.elves.iter().filter(|e| !e.leaving).count();
         if staying < target {
             // At start-up everyone is already there; later arrivals walk in from a screen edge.
@@ -191,11 +214,56 @@ impl Layer {
             }
         }
 
-        self.meet_elves();
+        // New Year: in the last minutes before midnight the guests on the clock's screen gather round it, each at
+        // its own place to one side, and stay there (jumping when the controller says so) until it is over.
+        let gather = if st.gather && self.primary { self.snowman_pos.map(|(x, _)| x - self.rect.x as f32) } else { None };
+        if gather.is_none() {
+            self.meet_elves();
+        }
+        let zone = self.play_zone(st);
+        // where an elf vanished or reappeared by magic (x, size)
+        let mut puffs: Vec<(f32, f32)> = Vec::new();
         let mut exchanges = Vec::new();
+        // An elf walks over to the neighbour only while this screen has not already lent one, keeps at least one
+        // itself, and the neighbour has no guest already.
+        let mut going = self.elves.iter().filter(|e| e.crossing).count() as i32;
+        let (balance, places) = (self.elf_balance, target as i32);
+        let (room_left, room_right) = (self.guest_room_left, self.guest_room_right);
         for i in 0..self.elves.len() {
             let e = &mut self.elves[i];
             e.meet_cooldown = (e.meet_cooldown - dt).max(0.0);
+            if let Some(cx) = gather.filter(|_| e.magic <= 0.0 && e.meet_timer <= 0.0 && !e.entering && !e.leaving && !e.crossing) {
+                let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+                let slot = (cx + side * (62.0 + (i / 2) as f32 * 24.0) * s).max(30.0 * s).min(w - 30.0 * s);
+                e.t += dt;
+                if e.t > 200.0 * std::f32::consts::PI {
+                    e.t -= 200.0 * std::f32::consts::PI;
+                }
+                if e.state == ElfState::Wave {
+                    e.state_timer -= dt;
+                    if e.state_timer <= 0.0 {
+                        e.state = ElfState::Stand;
+                    }
+                } else if (e.x - slot).abs() > 4.0 * s {
+                    e.state = ElfState::Walk;
+                    e.dir = if slot > e.x { 1.0 } else { -1.0 };
+                    e.x += e.dir * e.speed * 1.6 * dt;
+                    e.walk_phase += dt * e.speed * 1.6 / (4.5 * s);
+                } else {
+                    e.state = ElfState::Stand;
+                    e.dir = if cx > e.x { 1.0 } else { -1.0 };
+                }
+                continue;
+            }
+            if e.magic > 0.0 {
+                // vanished by magic: it reappears on the other side of the children, walking on
+                e.magic -= dt;
+                if e.magic <= 0.0 {
+                    e.x = e.magic_to;
+                    puffs.push((e.x, e.size));
+                }
+                continue;
+            }
             if e.meet_timer > 0.0 {
                 let before = e.meet_timer;
                 e.meet_timer -= dt;
@@ -223,6 +291,28 @@ impl Layer {
             }
             e.state_timer -= dt;
             if e.state == ElfState::Walk {
+                // The elves keep out of the way where the children build their snowman: they turn before it (one
+                // that is already inside when they begin just walks on out). One that is trapped behind the
+                // children (a narrow strip to the screen edge, or back at the children a second time) vanishes
+                // by magic and reappears on the other side, if there is room there.
+                if let Some((zl, zr)) = zone {
+                    let ahead = e.x + e.dir * 14.0 * s;
+                    if !e.entering && (e.x < zl || e.x > zr) && ahead >= zl && ahead <= zr {
+                        let to = if e.dir > 0.0 { zr + 20.0 * s } else { zl - 20.0 * s };
+                        let behind = if e.dir > 0.0 { zl } else { w - zr };
+                        let room = to > 45.0 * s && to < w - 45.0 * s;
+                        if room && (e.zone_bumps >= 1 || behind < 250.0 * s) {
+                            e.zone_bumps = 0;
+                            puffs.push((e.x, e.size));
+                            e.magic = 0.8;
+                            e.magic_to = to;
+                            crate::log::debug(&format!("elf magic past the children: x={} to {}", e.x as i32, to as i32));
+                            continue;
+                        }
+                        e.zone_bumps += 1;
+                        e.dir = -e.dir;
+                    }
+                }
                 e.x += e.dir * e.speed * dt;
                 e.walk_phase += dt * e.speed / (4.5 * s);
                 if e.entering && e.x > 30.0 * s && e.x < w - 30.0 * s {
@@ -230,17 +320,20 @@ impl Layer {
                 }
                 if !e.entering && !e.leaving && !e.crossing {
                     // At an edge with a neighbouring screen, about half the elves walk on over to it.
+                    let free = balance - going > -1 && places - going > 1;
                     if e.x < 30.0 * s {
-                        if self.neighbor_left && self.rng.f() < 0.5 {
+                        if self.neighbor_left && self.rng.f() < 0.5 && free && room_left {
                             e.crossing = true;
+                            going += 1;
                         } else {
                             e.x = 30.0 * s;
                             e.dir = 1.0;
                         }
                     }
                     if e.x > w - 30.0 * s {
-                        if self.neighbor_right && self.rng.f() < 0.5 {
+                        if self.neighbor_right && self.rng.f() < 0.5 && free && room_right {
                             e.crossing = true;
+                            going += 1;
                         } else {
                             e.x = w - 30.0 * s;
                             e.dir = -1.0;
@@ -278,6 +371,10 @@ impl Layer {
         }
         for (a, b) in exchanges {
             self.exchange_gifts(a, b);
+        }
+        for (x, size) in puffs {
+            let gy = self.ground_y - heap_at(&self.heap, x.clamp(0.0, w - 1.0)) + 2.0 * s;
+            self.magic_puffs.push((self.rect.x as f32 + x, self.rect.y as f32 + gy, s * size));
         }
 
         // Elves that walked off the screen continue on the neighbouring screen in that direction, if there is one
@@ -350,18 +447,27 @@ impl Layer {
     }
 
     /// `folk`: who the walkers are in the Christmas theme (setting `Folk`).
-    pub(super) fn draw_elves(&mut self, autumn: bool, folk: Folk) {
+    pub(super) fn draw_elves(&mut self, st: &SceneState, folk: Folk) {
         for i in 0..self.elves.len() {
-            self.draw_elf(i, autumn, folk);
+            // (one that is gone by magic for a moment is not drawn)
+            if self.elves[i].magic <= 0.0 {
+                self.draw_elf(i, st, folk);
+            }
         }
     }
 
-    fn draw_elf(&mut self, i: usize, autumn: bool, folk: Folk) {
+    fn draw_elf(&mut self, i: usize, st: &SceneState, folk: Folk) {
+        let (autumn, muertos, halloween) = (st.autumn, st.muertos, st.halloween);
         let e = &self.elves[i];
         let sc = self.s * e.size;
         let gy = self.ground_y - heap_at(&self.heap, e.x) + 2.0 * self.s;
         let (ex, dir) = (e.x, e.dir);
-        self.mark(ex - 32.0 * sc, gy - 72.0 * sc, 64.0 * sc, 80.0 * sc);
+        if st.karneval() {
+            // (carnival's flag bearer holds her flag higher and farther out than a nisse reaches)
+            self.mark(ex - 38.0 * sc, gy - 84.0 * sc, 76.0 * sc, 92.0 * sc);
+        } else {
+            self.mark(ex - 32.0 * sc, gy - 72.0 * sc, 64.0 * sc, 80.0 * sc);
+        }
         let e = &self.elves[i];
 
         let cr = &self.canvas.cr;
@@ -370,6 +476,87 @@ impl Layer {
         cr.scale((dir * sc) as f64, sc as f64);
         if autumn {
             animal(cr, e);
+            cr.set_matrix(saved);
+            return;
+        }
+        if muertos {
+            // De dødes dag: a calaca (`muertos.rs`), in the same pose as the elf it stands in for
+            let walking = e.state == ElfState::Walk;
+            let waving = e.state == ElfState::Wave;
+            super::muertos::calaca(
+                cr,
+                super::muertos::CalacaPose {
+                    tunic: tunic_index(e),
+                    gift: GIFTS.iter().position(|g| *g == e.gift).unwrap_or(0),
+                    walking,
+                    waving,
+                    carries_gift: e.carries_gift,
+                    walk: if walking { e.walk_phase as f64 } else { 0.0 },
+                    stand: if e.state == ElfState::Stand { e.t as f64 * 1.5 } else { 0.0 },
+                    wave: if waving { e.t as f64 * 11.0 } else { 0.0 },
+                },
+            );
+            cr.set_matrix(saved);
+            return;
+        }
+        if st.nytaar {
+            // New Year: a party guest (`nytaar.rs`), in the same pose as the elf it stands in for. Who it is follows
+            // the elf itself, not what it carries: a guest keeps its look when a cracker changes hands.
+            let walking = e.state == ElfState::Walk;
+            let waving = e.state == ElfState::Wave;
+            super::nytaar::guest(
+                cr,
+                super::nytaar::GuestPose {
+                    look: (e.id % 8) as usize,
+                    gift: GIFTS.iter().position(|g| *g == e.gift).unwrap_or(0),
+                    walking,
+                    waving,
+                    carries_gift: e.carries_gift,
+                    walk: if walking { e.walk_phase as f64 } else { 0.0 },
+                    stand: if e.state == ElfState::Stand { e.t as f64 * 1.5 } else { 0.0 },
+                    wave: if waving { e.t as f64 * 11.0 } else { 0.0 },
+                },
+            );
+            cr.set_matrix(saved);
+            return;
+        }
+        if st.karneval() {
+            // Carnival: one of a samba parade, or of the Rhineland's (`karneval.rs`), in the same state as the elf
+            // it stands in for. Who it is follows the elf itself, and its step the controller's beat, not the
+            // elf's own phase: everyone on every screen moves together.
+            super::karneval::reveller(
+                cr,
+                &super::karneval::RevellerPose {
+                    look: (e.id % 9973) as usize,
+                    tunic: tunic_index(e),
+                    gift: e.gift,
+                    walking: e.state == ElfState::Walk,
+                    standing: e.state == ElfState::Stand,
+                    waving: e.state == ElfState::Wave,
+                    carries_gift: e.carries_gift,
+                    beat_count: st.beat_count,
+                },
+                st.carnival == crate::folk::CARNIVAL_RHEIN,
+            );
+            cr.set_matrix(saved);
+            return;
+        }
+        if halloween {
+            // Halloween: a ghost or a child dressed up (`halloween.rs`), in the same pose as the elf it stands in for
+            let walking = e.state == ElfState::Walk;
+            let waving = e.state == ElfState::Wave;
+            super::halloween::spook(
+                cr,
+                super::halloween::SpookPose {
+                    tunic: tunic_index(e),
+                    walking,
+                    waving,
+                    carries_gift: e.carries_gift,
+                    walk: if walking { e.walk_phase as f64 } else { 0.0 },
+                    stand: if e.state == ElfState::Stand { e.t as f64 * 1.5 } else { 0.0 },
+                    wave: if waving { e.t as f64 * 11.0 } else { 0.0 },
+                },
+            );
             cr.set_matrix(saved);
             return;
         }

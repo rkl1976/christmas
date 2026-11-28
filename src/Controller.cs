@@ -1793,14 +1793,31 @@ namespace JuleHygge
             catch (Exception ex) { ErrorLog.Write(ex); }
         }
 
-        // The tray icon follows the theme: a snowflake on a red disc at Christmas (also the calendar's window icon,
-        // AppIcon), a leaf on an orange disc in autumn. Drawn in a 0..100 unit space at the system's small icon size,
-        // so the finer branches and veins only appear where there is room for them. (The exe and Store icon is the
-        // mug in assets\icon, see tools\AppIcon.ps1.)
-        Icon leafIcon;
-        Icon ThemeIcon { get { return Autumn ? (leafIcon ?? (leafIcon = MakeIcon(true))) : AppIcon; } }
+        // The tray icon follows the theme (Cfg.Theme): a snowflake on a red disc at Christmas (also the calendar's
+        // window icon, AppIcon), a leaf on orange in autumn, a marigold on purple for De dødes dag, a jack-o'-lantern
+        // on dark purple for Halloween, a firework on night blue for New Year and a feathered mask on green for the
+        // carnival. Drawn in a 0..100 unit space at the system's small icon size, so the finer details only appear
+        // where there is room for them. (The exe and Store icon is the mug in assets\icon, see tools\AppIcon.ps1.)
+        readonly Icon[] themeIcons = new Icon[6];
+        Icon ThemeIcon
+        {
+            get
+            {
+                int t = Math.Max(0, Math.Min(5, Cfg.Theme));
+                if (t == 0) return AppIcon;
+                return themeIcons[t] ?? (themeIcons[t] = MakeIcon(t));
+            }
+        }
 
-        static Icon MakeIcon(bool leaf = false)
+        static readonly Color[][] IconDiscs = {
+            new[] { Color.FromArgb(225, 45, 55), Color.FromArgb(150, 15, 25) },     // jul
+            new[] { Color.FromArgb(235, 130, 45), Color.FromArgb(170, 70, 20) },    // efterår
+            new[] { Color.FromArgb(175, 50, 150), Color.FromArgb(95, 20, 95) },     // de dødes dag
+            new[] { Color.FromArgb(85, 45, 120), Color.FromArgb(35, 15, 55) },      // halloween
+            new[] { Color.FromArgb(45, 70, 140), Color.FromArgb(12, 20, 55) },      // nytår
+            new[] { Color.FromArgb(35, 160, 85), Color.FromArgb(10, 95, 50) } };    // karneval
+
+        static Icon MakeIcon(int theme = 0)
         {
             int s = Math.Max(16, SystemInformation.SmallIconSize.Width);
             var bmp = new Bitmap(s, s, PixelFormat.Format32bppArgb);
@@ -1812,12 +1829,112 @@ namespace JuleHygge
                 float px = 100f / s;   // one pixel, in units
                 bool small = s < 24;
                 var disc = new RectangleF(3, 3, 94, 94);
-                using (var b = new LinearGradientBrush(disc, leaf ? Color.FromArgb(235, 130, 45) : Color.FromArgb(225, 45, 55),
-                                                       leaf ? Color.FromArgb(170, 70, 20) : Color.FromArgb(150, 15, 25), 90f))
+                using (var b = new LinearGradientBrush(disc, IconDiscs[theme][0], IconDiscs[theme][1], 90f))
                     g.FillEllipse(b, disc);
-                if (leaf) DrawIconLeaf(g, small, px); else DrawIconFlake(g, small, px);
+                switch (theme)
+                {
+                    case 1: DrawIconLeaf(g, small, px); break;
+                    case 2: DrawIconMarigold(g, small); break;
+                    case 3: DrawIconPumpkin(g, small); break;
+                    case 4: DrawIconFirework(g, small, px); break;
+                    case 5: DrawIconMask(g, small); break;
+                    default: DrawIconFlake(g, small, px); break;
+                }
             }
             return Icon.FromHandle(bmp.GetHicon());
+        }
+
+        // A marigold seen from above: two rings of round petals around a darker heart.
+        static void DrawIconMarigold(Graphics g, bool small)
+        {
+            using (var outer = new SolidBrush(Color.FromArgb(255, 165, 25)))
+            using (var inner = new SolidBrush(Color.FromArgb(255, 200, 60)))
+            using (var heart = new SolidBrush(Color.FromArgb(215, 95, 15)))
+            {
+                int n = small ? 8 : 12;
+                for (int i = 0; i < n; i++)
+                {
+                    double a = i * 2 * Math.PI / n;
+                    float x = 50 + (float)Math.Cos(a) * 22, y = 50 + (float)Math.Sin(a) * 22;
+                    g.FillEllipse(outer, x - 12, y - 12, 24, 24);
+                }
+                if (!small)
+                    for (int i = 0; i < 8; i++)
+                    {
+                        double a = (i + 0.5) * Math.PI / 4;
+                        float x = 50 + (float)Math.Cos(a) * 12, y = 50 + (float)Math.Sin(a) * 12;
+                        g.FillEllipse(inner, x - 9, y - 9, 18, 18);
+                    }
+                g.FillEllipse(heart, 41, 41, 18, 18);
+            }
+        }
+
+        // A pumpkin of three lobes with a green stem, and (at larger sizes) a carved face that glows.
+        static void DrawIconPumpkin(Graphics g, bool small)
+        {
+            using (var stem = new SolidBrush(Color.FromArgb(90, 140, 50))) g.FillRectangle(stem, 46, 19, 9, 14);
+            using (var dark = new SolidBrush(Color.FromArgb(220, 105, 15)))
+            using (var light = new SolidBrush(Color.FromArgb(250, 145, 30)))
+            {
+                g.FillEllipse(dark, 18, 29, 34, 50);
+                g.FillEllipse(dark, 48, 29, 34, 50);
+                g.FillEllipse(light, 31, 27, 38, 54);
+            }
+            if (small) return;
+            using (var glow = new SolidBrush(Color.FromArgb(255, 225, 90)))
+            {
+                g.FillPolygon(glow, new[] { new PointF(32, 52), new PointF(42, 52), new PointF(37, 43) });
+                g.FillPolygon(glow, new[] { new PointF(58, 52), new PointF(68, 52), new PointF(63, 43) });
+                g.FillPolygon(glow, new[] { new PointF(30, 60), new PointF(70, 60), new PointF(64, 70), new PointF(56, 66),
+                                            new PointF(50, 71), new PointF(44, 66), new PointF(36, 70) });
+            }
+        }
+
+        // A burst of gold sparks with bright tips around a white centre.
+        static void DrawIconFirework(Graphics g, bool small, float px)
+        {
+            int n = small ? 8 : 12;
+            using (var p = new Pen(Color.FromArgb(255, 210, 90), Math.Max(4f, 1.3f * px)))
+            using (var tip = new SolidBrush(Color.FromArgb(255, 240, 180)))
+            using (var white = new SolidBrush(Color.White))
+            {
+                p.StartCap = p.EndCap = LineCap.Round;
+                for (int i = 0; i < n; i++)
+                {
+                    double a = i * 2 * Math.PI / n;
+                    float ux = (float)Math.Cos(a), uy = (float)Math.Sin(a);
+                    g.DrawLine(p, 50 + ux * 12, 50 + uy * 12, 50 + ux * 30, 50 + uy * 30);
+                    if (!small) g.FillEllipse(tip, 50 + ux * 36 - 3.5f, 50 + uy * 36 - 3.5f, 7, 7);
+                }
+                g.FillEllipse(white, 44, 44, 12, 12);
+            }
+        }
+
+        // A gold carnival mask with eye holes, and three feathers (red, yellow, blue) rising from its side.
+        static void DrawIconMask(Graphics g, bool small)
+        {
+            Color[] feathers = { Color.FromArgb(235, 55, 60), Color.FromArgb(255, 215, 60), Color.FromArgb(60, 150, 235) };
+            for (int i = 0; i < 3; i++)
+            {
+                var st = g.Save();
+                g.TranslateTransform(66, 44); g.RotateTransform(-25 + i * 22);
+                using (var b = new SolidBrush(feathers[i])) g.FillEllipse(b, -6, -34, 12, 34);
+                g.Restore(st);
+            }
+            using (var mask = new GraphicsPath())
+            {
+                mask.AddBezier(16, 50, 20, 36, 40, 38, 50, 46);
+                mask.AddBezier(50, 46, 60, 38, 80, 36, 84, 50);
+                mask.AddBezier(84, 50, 82, 66, 62, 70, 50, 60);
+                mask.AddBezier(50, 60, 38, 70, 18, 66, 16, 50);
+                using (var gold = new LinearGradientBrush(new RectangleF(16, 36, 68, 34), Color.FromArgb(255, 225, 110), Color.FromArgb(220, 160, 30), 90f))
+                    g.FillPath(gold, mask);
+            }
+            using (var hole = new SolidBrush(Color.FromArgb(10, 95, 50)))
+            {
+                g.FillEllipse(hole, 29, 47, 15, small ? 10 : 9);
+                g.FillEllipse(hole, 56, 47, 15, small ? 10 : 9);
+            }
         }
 
         // Six arms with branches along them (one pair at small sizes); the arms stop short of the rim.

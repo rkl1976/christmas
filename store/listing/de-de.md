@@ -16,10 +16,10 @@ Das Wetter wechselt im Lauf des Tages, von leichtem Flockenwirbel bis zu einem r
 
 Desktop Hygge steht dir nie im Weg. Die Ebene ist durchsichtig, und jeder Klick geht direkt zu deinen Programmen durch. Sie pausiert von selbst, während ein Spiel oder Film im Vollbild läuft, und hält ganz an, solange der Bildschirm gesperrt oder aus ist.
 
-Lieber Herbst? Wechsle das Thema, dann wird der Schnee zu fallenden Blättern, der Weihnachtsmann zu einem Zug Wildgänse, der Schneepflug zu einem Laubsauger, und Igel und Eichhörnchen übernehmen den Spaziergang.
+Nicht nur für Weihnachten: Wechsle das Thema, und dein Desktop folgt der Jahreszeit. Im Herbst fallen Blätter, Wildgänse ziehen vorbei, und Igel und Eichhörnchen übernehmen den Spaziergang. Am Tag der Toten fallen Tagetesblüten, und Skelette mit Sombrero spazieren unter Papierfähnchen vorbei. An Halloween ziehen Gespenster und verkleidete Kinder von Tür zu Tür, während eine Hexe auf ihrem Besen vorbeifliegt. An Silvester fällt Konfetti, und Raketen zerplatzen am oberen Rand. Und an Karneval tanzt ein Sambazug oder ein rheinischer Straßenkarneval am unteren Rand vorbei.
 
 • Funktioniert auf allen deinen Bildschirmen
-• Menü auf Deutsch, Englisch, Dänisch, Schwedisch und Niederländisch
+• Menü auf Deutsch, Englisch, Dänisch, Schwedisch, Niederländisch, Französisch, Italienisch, Spanisch und Portugiesisch
 • Der Ton ist aus, bis du ihn einschaltest
 • Schont deinen PC: niedrigere Bildrate wählen oder im Akkubetrieb Strom sparen lassen
 • Kein Konto, keine Werbung, keine Datenerfassung
@@ -32,13 +32,17 @@ Lieber Herbst? Wechsle das Thema, dann wird der Schnee zu fallenden Blättern, d
 - Kinder bauen einen Schneemann, jubeln und machen eine Schneeballschlacht, und der Schneepflug räumt ihn weg
 - Wechselndes Wetter, von leichtem Flockenwirbel bis zum Schneesturm mit Schneewehen
 - Wichtel spazieren am unteren Bildschirmrand entlang und tauschen Geschenke
-- Herbstthema mit Blättern, Wildgänsen, Laubsauger, Igeln und Eichhörnchen
+- Sechs Themen: Weihnachten, Herbst, Tag der Toten, Halloween, Silvester und Karneval
 - Durchsichtige Ebene, die nie im Weg ist und bei Spielen und Filmen im Vollbild pausiert
 - Keine Werbung, kein Konto, keine Datenerfassung
 
 ## Search terms
 
 schnee, weihnachten, desktop schnee, winter, weihnachtsmann, lichterkette, wichtel
+
+## What's new
+
+Neue Themen: Tag der Toten, Halloween, Silvester und Karneval. Ein neues App-Symbol, und das Symbol neben der Uhr folgt dem Thema. Das Menü gibt es jetzt auch auf Französisch, Italienisch, Spanisch und Portugiesisch.
 
 ## Additional system requirements
 

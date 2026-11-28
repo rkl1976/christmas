@@ -16,10 +16,10 @@ Het weer wisselt in de loop van de dag, van lichte vlokjes tot een echte sneeuws
 
 Desktop Hygge zit je nooit in de weg. De laag is doorzichtig en elke klik gaat rechtstreeks naar je programma's. Hij pauzeert vanzelf terwijl een game of film op volledig scherm speelt, en stopt helemaal als je scherm vergrendeld of uit is.
 
-Liever herfst? Wissel van thema, dan wordt de sneeuw vallende bladeren, de Kerstman een vlucht trekganzen, de sneeuwschuiver een bladblazer, en egels en eekhoorns nemen de wandeling over.
+Niet alleen voor kerst: wissel van thema en je bureaublad volgt het seizoen. In de herfst vallen bladeren, trekken ganzen over en nemen egels en eekhoorns de wandeling over. Op de Dag van de Doden vallen goudsbloemblaadjes en wandelen skeletten met sombrero voorbij onder papieren vlaggetjes. Met Halloween gaan spoken en verklede kinderen langs de deuren terwijl een heks op haar bezem overvliegt. Met oud en nieuw valt er confetti en knallen er vuurpijlen langs de bovenkant. En met carnaval danst een sambaoptocht of een Rijnlands straatcarnaval langs de onderkant.
 
 • Werkt op al je schermen
-• Menu in het Nederlands, Engels, Deens, Zweeds en Duits
+• Menu in het Nederlands, Engels, Deens, Zweeds, Duits, Frans, Italiaans, Spaans en Portugees
 • Geluid staat uit tot je het aanzet
 • Licht voor je pc: verlaag de beeldsnelheid of laat hem stroom besparen op de accu
 • Geen account, geen advertenties, geen gegevens verzameld
@@ -32,13 +32,17 @@ Liever herfst? Wissel van thema, dan wordt de sneeuw vallende bladeren, de Kerst
 - Kinderen bouwen een sneeuwpop, juichen en houden een sneeuwballengevecht, en de sneeuwschuiver ruimt hem op
 - Wisselend weer, van lichte vlokjes tot sneeuwstorm met sneeuwduinen
 - Kabouters wandelen langs de onderkant van het scherm en ruilen cadeautjes
-- Herfstthema met bladeren, trekganzen, bladblazer, egels en eekhoorns
+- Zes thema's: kerst, herfst, Dag van de Doden, Halloween, oud en nieuw en carnaval
 - Doorzichtige laag die nooit in de weg zit en pauzeert bij games en films op volledig scherm
 - Geen advertenties, geen account, geen gegevens verzameld
 
 ## Search terms
 
 sneeuw, kerst, bureaublad sneeuw, winter, kerstman, kerstverlichting, kabouter
+
+## What's new
+
+Nieuwe thema's: Dag van de Doden, Halloween, oud en nieuw en carnaval. Een nieuw app-pictogram, en het pictogram bij de klok volgt het thema. Het menu is nu ook in het Frans, Italiaans, Spaans en Portugees.
 
 ## Additional system requirements
 

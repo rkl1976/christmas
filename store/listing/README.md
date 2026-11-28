@@ -4,6 +4,7 @@ The Microsoft Store listing for the Windows version (product name **Desktop Hygg
 field into Partner Center (the submission's Store listings, one per language), or fill them into the CSV that
 Partner Center's Store listings page exports (Import/export listings).
 
+- Each file has the fields Partner Center asks for, and a "What's new" section for the release notes of the next update.
 - `da-dk.md` Danish (the only language with the advent calendar: its texts are Danish only)
 - `en-us.md` English
 - `sv-se.md`, `de-de.md`, `nl-nl.md` Swedish, German, Dutch: translated by a language model, not read by a native

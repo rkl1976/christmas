@@ -14,10 +14,10 @@ The weather changes through the day, from light flurries to a proper snowstorm t
 
 Desktop Hygge stays out of your way. The overlay is see-through and every click goes straight through to your apps. It pauses by itself while a game or film runs in full screen, and stops completely while your screen is locked or asleep.
 
-Prefer autumn? Switch the theme and the snow turns into falling leaves, Santa into a flock of migrating geese, the snowplow into a leaf blower, and hedgehogs and squirrels take over the walk.
+Not only for Christmas: switch the theme and the desktop follows the season. In autumn, leaves fall, geese fly over and hedgehogs and squirrels take the walk. On the Day of the Dead, marigold petals fall and skeletons in sombreros stroll by under paper flags. At Halloween, ghosts and children in costumes go trick-or-treating while a witch flies over on her broom. At New Year, confetti falls and rockets burst along the top. And at carnival, a samba parade or a Rhineland street carnival dances along the bottom.
 
 • Works on all your screens
-• Menu in English, Danish, Swedish, German and Dutch
+• Menu in English, Danish, Swedish, German, Dutch, French, Italian, Spanish and Portuguese
 • The walkers follow your country: elves, or nisser, tomtar, Wichtel or kabouters
 • Sound is off until you switch it on
 • Light on your PC: lower the frame rate or let it save power on battery
@@ -31,13 +31,17 @@ Prefer autumn? Switch the theme and the snow turns into falling leaves, Santa in
 - Children build a snowman, cheer and have a snowball fight, and the snowplow clears it away
 - Changing weather, from light flurries to snowstorms with drifts
 - Christmas elves stroll along the bottom of the screen and swap gifts
-- Autumn theme with falling leaves, migrating geese, a leaf blower, hedgehogs and squirrels
+- Six themes: Christmas, autumn, Day of the Dead, Halloween, New Year and carnival
 - Click-through overlay that never gets in the way, and pauses for full-screen games and films
 - No ads, no account, no data collected
 
 ## Search terms
 
 snow, christmas, desktop snow, winter, santa, christmas lights, hygge
+
+## What's new
+
+New themes: Day of the Dead, Halloween, New Year and carnival. A new app icon, and the icon by the clock follows the theme. The menu now also speaks French, Italian, Spanish and Portuguese.
 
 ## Additional system requirements
 

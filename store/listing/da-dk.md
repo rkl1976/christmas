@@ -16,10 +16,10 @@ Fra 1. december er der en julekalender med en ny låge hver dag: vitser, hyggeti
 
 Desktop Hygge står aldrig i vejen. Laget er gennemsigtigt, og alle klik går lige igennem til dine programmer. Det holder selv pause, mens et spil eller en film kører i fuld skærm, og stopper helt, mens skærmen er låst eller slukket.
 
-Hellere efterår? Skift tema, så bliver sneen til faldende blade, julemanden til en flok trækgæs, sneploven til en løvsuger, og pindsvin og egern overtager turen.
+Ikke kun til jul: skift tema, så følger skrivebordet årstiden. I efteråret falder bladene, gæs flyver over, og pindsvin og egern overtager turen. På De dødes dag falder tagetesblade, og skeletter i sombrero går forbi under papirflag. Til halloween går spøgelser og udklædte børn rundt efter slik, mens en heks flyver over på sin kost. Til nytår falder konfetti, og raketter springer langs toppen. Og til karneval danser et sambaoptog eller et rhinlandsk gadekarneval forbi i bunden.
 
 • Virker på alle dine skærme
-• Menuen findes på dansk, engelsk, svensk, tysk og hollandsk
+• Menuen findes på dansk, engelsk, svensk, tysk, hollandsk, fransk, italiensk, spansk og portugisisk
 • Lyd er slået fra, indtil du slår den til
 • Let for din pc: sænk billedfrekvensen, eller lad den spare strøm på batteri
 • Ingen konto, ingen reklamer, ingen data indsamles
@@ -33,13 +33,17 @@ Hellere efterår? Skift tema, så bliver sneen til faldende blade, julemanden ti
 - Skiftende vejr, fra lette fnug til snestorm med driver
 - Nisser går rundt i bunden af skærmen og bytter gaver
 - Julekalender med en ny låge hver dag i december
-- Efterårstema med blade, trækgæs, løvsuger, pindsvin og egern
+- Seks temaer: jul, efterår, De dødes dag, halloween, nytår og karneval
 - Gennemsigtigt lag, der aldrig står i vejen og holder pause ved spil og film i fuld skærm
 - Ingen reklamer, ingen konto, ingen data indsamles
 
 ## Search terms
 
 sne, jul, julehygge, nisser, julemand, julelys, hygge
+
+## What's new
+
+Nye temaer: De dødes dag, halloween, nytår og karneval. Nyt app-ikon, og ikonet ved uret følger temaet. Menuen findes nu også på fransk, italiensk, spansk og portugisisk.
 
 ## Additional system requirements
 

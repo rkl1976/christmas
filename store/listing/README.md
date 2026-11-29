@@ -4,6 +4,10 @@ The Microsoft Store listing for the Windows version (product name **Desktop Hygg
 field into Partner Center (the submission's Store listings, one per language), or fill them into the CSV that
 Partner Center's Store listings page exports (Import/export listings).
 
+- `fill-csv.ps1` builds the folder to import (in Downloads, `DesktopHygge-listing`): the CSV filled from these files, each
+  language's screenshots with their captions, and the Store logos. It starts from `listing-template.csv`, the export
+  of 2026-11-21. **An import replaces the whole listing**, so anything typed in by hand in Partner Center since then,
+  and screenshots that are only there, are lost unless a new export is used as the template.
 - Each file has the fields Partner Center asks for, and a "What's new" section for the release notes of the next update.
 - `da-dk.md` Danish (the only language with the advent calendar: its texts are Danish only)
 - `en-us.md` English

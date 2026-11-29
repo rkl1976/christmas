@@ -7,10 +7,11 @@ no SmartScreen warning), installs and updates it, and handles payment and VAT.
 
 - `Program.IsPackaged` (`GetCurrentPackageFullName`) tells the app it runs from a package.
 - No self-update (`Updater.SelfUpdates` is false): the Store installs updates, and the install folder is
-  read-only. The menu has no update items; the version line stays.
+  read-only. The settings window has no update rows; the version row stays.
 - Autostart is the package's startup task (`windows.startupTask` in `store/AppxManifest.xml`, off by default),
-  because the Run key is virtualized in a package. The menu item "Start med Windows" opens Windows' Startup apps
+  because the Run key is virtualized in a package. The settings window's row "Start med Windows" has a button that opens Windows' Startup apps
   page (`ms-settings:startupapps`), where the user switches it on.
+- The app calls itself "Desktop Hygge" in the settings window and the tray (`Controller.AppName`).
 - Settings: the installed Store version (2026-11-22) reads and writes the same `%APPDATA%\JuleHygge\settings.ini`
   as a downloaded exe (no redirection, since the folder already existed), so the two share settings and opened
   calendar doors.
@@ -34,6 +35,9 @@ Turn on Developer Mode (Settings, System, For developers), then `store\make-msix
 layout for the current user with a test identity. Start JuleHygge from the Start menu. Remove it with
 `Get-AppxPackage JuleHygge.Test | Remove-AppxPackage`. Without Developer Mode, registration fails with
 0x80073CFF (the manifest itself was accepted on 2026-11-21).
+
+`JULE_STORE=1` makes an exe outside a package behave as the packaged one (the name, no self-update, the startup
+button), to see the Store version's settings window without installing a package.
 
 ## Partner Center checklist
 

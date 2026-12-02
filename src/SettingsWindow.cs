@@ -447,6 +447,13 @@ namespace JuleHygge
                 Dropdown(new Wording { Text = () => Lang.T("Karneval fra"), Shown = () => c.Karneval },
                     () => new[] { Lang.T("Automatisk efter sprog og land ({0})", Lang.T(CarnivalNames[CarnivalAuto - 1])), Lang.T(CarnivalNames[0]), Lang.T(CarnivalNames[1]) },
                     new[] { 0, CarnivalRio, CarnivalRhein }, () => Cfg.Carnival, v => { Cfg.Carnival = v; c.BuildLayers(); c.WarmSounds(); cards.Forget(); });
+                // Nisser or elves: only in the Christmas theme, as the carnival's form is only in the carnival's.
+                // Automatic follows the language and region; the others are for when that is wrong. (In the other
+                // themes the walkers are animals, calacas and so on, whatever the folk.)
+                Dropdown(Themed("Nisser eller alfer", null, null),
+                    () => new[] { Lang.T("Automatisk efter sprog og land ({0})", Lang.T(Folk.Name(Folk.Auto))), Lang.T(Folk.Names[0]), Lang.T(Folk.Names[1]),
+                                  Lang.T(Folk.Names[2]), Lang.T(Folk.Names[3]), Lang.T(Folk.Names[4]) },
+                    new[] { 0, Folk.Nisser, Folk.Alfer, Folk.Wichtel, Folk.Kabouter, Folk.Paekapikk }, () => Cfg.Folk, v => Cfg.Folk = v);
             }
 
             void Weather()
@@ -475,12 +482,6 @@ namespace JuleHygge
                 Segments(Themed("Antal nisser pr. skærm", "Antal dyr pr. skærm", "Antal calacas pr. skærm",
                         new[] { null, "Antal alfer pr. skærm", "Antal Wichtel pr. skærm", "Antal kabouters pr. skærm", "Antal päkapikud pr. skærm" }),
                     () => new[] { "1", "2", "3", "5", "8", "12" }, new[] { 1, 2, 3, 5, 8, 12 }, () => Cfg.NisseCount, v => Cfg.NisseCount = v);
-                // Nisser or elves: automatic follows the language and region; the others are for when that is wrong.
-                // (Not shown in the themes where the walkers are animals, calacas and so on, whatever the folk.)
-                Dropdown(Themed("Nisser eller alfer", null, null),
-                    () => new[] { Lang.T("Automatisk efter sprog og land ({0})", Lang.T(Folk.Name(Folk.Auto))), Lang.T(Folk.Names[0]), Lang.T(Folk.Names[1]),
-                                  Lang.T(Folk.Names[2]), Lang.T(Folk.Names[3]), Lang.T(Folk.Names[4]) },
-                    new[] { 0, Folk.Nisser, Folk.Alfer, Folk.Wichtel, Folk.Kabouter, Folk.Paekapikk }, () => Cfg.Folk, v => Cfg.Folk = v);
             }
 
             void Sound()
@@ -498,6 +499,12 @@ namespace JuleHygge
             {
                 Page(4, "Hvor det vises, og hvor meget strøm det må bruge.");
                 Toggle(Themed("Julelys", "Løvranke med lygter", "Papel picado"), () => Cfg.Lights, v => Cfg.Lights = v);
+                // which lights the Christmas theme hangs up (LayerLights.cs): the other themes have garlands of their own
+                Dropdown(new Wording { Text = () => Lang.T("Julelysets stil"), Shown = () => c.Christmas && Cfg.Lights },
+                    Each(Layer.LightStyleNames), new[] { 0, 1, 2, 3, 4, 5, 6 }, () => Cfg.LightStyle, v => Cfg.LightStyle = v);
+                // (an experiment: cluster lights round the windows on the desktop, LayerWindowLights.cs)
+                Toggle(new Wording { Text = () => Lang.T("Lys om vinduerne"), Shown = () => c.Christmas && Cfg.Lights }, () => Cfg.WindowLights, v => Cfg.WindowLights = v,
+                    "Varme klyngelys rundt om kanten af de vinduer, der står på skrivebordet.");
                 Toggle(Plain("Vis på alle skærme"), () => Cfg.AllScreens, v => { Cfg.AllScreens = v; c.BuildLayers(); });
                 Toggle(Plain("Pause ved fuldskærm (spil/film)"), () => Cfg.PauseFullscreen, v => Cfg.PauseFullscreen = v,
                     "Holder pause, mens et spil eller en film fylder hele skærmen.");

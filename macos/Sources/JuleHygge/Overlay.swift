@@ -339,7 +339,7 @@ final class ScreenOverlay {
     private var flakes: [Flake] = []
     private var heap: [F]
     private let heapStep: F = 4
-    private var nisser: [Nisse] = []
+    var nisser: [Nisse] = []
     /// How many nisser more or fewer than the chosen number are around right now (−2…+2).
     private var nisseOffset = 0
     /// Places lent to (−) or borrowed from (+) the neighbouring screens. A nisse that walks over to the neighbour
@@ -375,9 +375,18 @@ final class ScreenOverlay {
     var snowmanSprite: Sprite!
     private var sparkPool: DotPool!
     private let groundFill = CAShapeLayer(), groundLine = CAShapeLayer()
-    private let nisseLayer = CALayer()
+    let nisseLayer = CALayer()
+    /// Santa's gifts on and over this screen (Gifts.swift): a layer each for the box and its parachute.
+    let giftLayer = CALayer()
+    var giftLayers: [ObjectIdentifier: (box: CALayer, chute: CALayer)] = [:]
+    var giftImages: [Int: CGImage] = [:]
+    var parachute: CGImage?
     /// Snow piles on other apps' window edges: one fill + outline per window, rebuilt when the pile's version changes.
     private let ledgeLayer = CALayer()
+    /// The cluster lights round the windows (WindowLights.swift): a layer per side of a window, under the snow on it.
+    let frameLightLayer = CALayer()
+    var frameArt: [String: (layer: CALayer, place: Int, box: CGRect)] = [:]
+    var frameLightImages: [CGImage] = []
     private var ledgeShapes: [Int: (fill: CAShapeLayer, line: CAShapeLayer, version: Int)] = [:]
     private var plowBitPool: DotPool!
     private var flakePool: DotPool!
@@ -400,6 +409,10 @@ final class ScreenOverlay {
     private var bulbLayers: [(layer: CALayer, omega: Double, phase: Double)] = []
     private let lightsLayer = CALayer()
     private var bulbsBuilt = false
+    /// The Christmas string's other forms (LightStyles.swift): each light's bright version, and its number.
+    private var styledLights: [(layer: CALayer, idx: Int)] = []
+    /// The form the string has now: the others only replace the Christmas theme's own coloured bulbs.
+    private var lightStyleNow: Int { c.theme == .jul ? cfg.lightStyle : LightStyles.coloured }
     var snowmanKey = ""
     // The children who build the snowman (OverlaySnowman.swift): one image layer per child, their poses drawn
     // once and kept, and their snowballs.
@@ -487,6 +500,8 @@ final class ScreenOverlay {
         let h = H
         // snow on other windows sits on those windows, so the light string and everything that moves
         // (Santa, sparks, nisser) is drawn over it
+        frameLightLayer.frame = root.bounds
+        root.addSublayer(frameLightLayer)
         ledgeLayer.frame = root.bounds
         root.addSublayer(ledgeLayer)
         // the single leaves the piles on the windows are made of (see renderLedgeLeaves): with the piles, so
@@ -526,6 +541,8 @@ final class ScreenOverlay {
         groundLine.lineWidth = 1.5 * S
         // the single leaves a leaf pile is made of lie over its fill (see renderLeafPile)
         leafPool = DotPool(in: root, screenHeight: h)
+        giftLayer.frame = root.bounds
+        root.addSublayer(giftLayer)
         nisseLayer.frame = root.bounds
         root.addSublayer(nisseLayer)
         plowBitPool = DotPool(in: root, screenHeight: h)
@@ -596,7 +613,14 @@ final class ScreenOverlay {
                 g.setStrokeColor(st); g.setLineWidth(shape.lineWidth); g.addPath(path); g.strokePath()
             }
         } else if let c = l.contents, CFGetTypeID(c as CFTypeRef) == CGImage.typeID {
-            g.draw(c as! CGImage, in: r)
+            var img = c as! CGImage
+            let cr = l.contentsRect
+            if cr != CGRect(x: 0, y: 0, width: 1, height: 1) {
+                // (a part of the picture: the garland's slices)
+                let w = CGFloat(img.width), h = CGFloat(img.height)
+                if let part = img.cropping(to: CGRect(x: cr.minX * w, y: (1 - cr.maxY) * h, width: cr.width * w, height: cr.height * h).integral) { img = part }
+            }
+            g.draw(img, in: r)
         } else if let sprite = l.delegate as? Sprite {
             sprite.draw(l, in: g)
         }
@@ -614,7 +638,13 @@ final class ScreenOverlay {
         window?.close()
     }
 
-    func keepOnTop() { if !paused { window?.orderFrontRegardless() } }
+    func keepOnTop() { if !paused && !blanked { window?.orderFrontRegardless() } }
+
+    /// Boss mode: the window is taken away at once, and comes back as it was (the frames are stopped meanwhile,
+    /// so nothing changes behind it). Never shown again by keepOnTop while blanked.
+    private(set) var blanked = false
+    func blank() { blanked = true; window?.orderOut(nil) }
+    func unblank() { blanked = false; window?.orderFrontRegardless() }
 
     /// Hidden and not updated while JuleHygge Kamera is in use (saves the work for the camera picture).
     private(set) var suspended = false
@@ -639,6 +669,7 @@ final class ScreenOverlay {
         updateSnow(dt)
         updateRain(dt)
         updatePlow(dt)
+        plowGifts()
         updateNisser(dt)
         if buildsSnowman { updateBuild(dt) }
 
@@ -649,7 +680,9 @@ final class ScreenOverlay {
         renderKite()
         groundTimer -= dt
         if groundTimer <= 0 { groundTimer = 0.2; renderGround() }   // the pile changes slowly
+        refreshWindowLights()
         renderLedges()
+        renderGifts()
         renderNisser()
         renderPlow()
         renderSnow()
@@ -1621,8 +1654,8 @@ final class ScreenOverlay {
     var plowX: F { c.plow.gx - screenBounds.minX }
     var plowDir: F { c.plow.dir }
     var plowWheel: F { c.plow.wheel }
-    private var plowOnScreen: Bool { plowActive && plowX > -140 * S * plowScale && plowX < W + 140 * S * plowScale }
-    private var plowPileHeight: F { min(34, 4 + sqrt(c.plow.pushed / S) * 0.3) }
+    var plowOnScreen: Bool { plowActive && plowX > -140 * S * plowScale && plowX < W + 140 * S * plowScale }
+    var plowPileHeight: F { min(34, 4 + sqrt(c.plow.pushed / S) * 0.3) }
 
     /// True while snow chunks or smoke from the plow are still flying on this screen.
     var isBusy: Bool { !plowBits.isEmpty }
@@ -2001,6 +2034,7 @@ final class ScreenOverlay {
         // its own place to one side, and stay there (jumping when the Controller says so) until it is over.
         let gatherAt: F? = c.gatherAtClock && isPrimary && !isVirtual ? snowmanPos.map { $0.x - screenBounds.minX } : nil
         if gatherAt == nil { meetNisser() }
+        sendForGifts()   // (a gift Santa dropped goes to the nearest nisse with free hands, see Gifts.swift)
         for (place, n) in nisser.enumerated() {
             n.meetCooldown = max(0, n.meetCooldown - dt)
             if let cx = gatherAt, n.magic <= 0, n.meetTimer <= 0, !n.entering, !n.leaving, !n.crossing {
@@ -2043,6 +2077,7 @@ final class ScreenOverlay {
                 n.t += dt
                 continue
             }
+            if n.fetch != nil && fetchGift(n, dt) { continue }
             // Wrap at 200π (a whole number of periods for both the wave and the hat sway).
             n.t += dt
             if n.t > 200 * .pi { n.t -= 200 * .pi }
@@ -2836,9 +2871,9 @@ final class ScreenOverlay {
     // is a separate layer whose opacity twinkles via a Core Animation loop, so the twinkle costs no CPU.
     private func renderLightsLayer() {
         guard cfg.lights && c.theme.hasLights else { lightsSprite.hide(); lightsLayer.isHidden = true; return }
-        if lightsSprite.layer.isHidden { lightsSprite.place(CGRect(x: 0, y: lightsTop, width: W, height: lightsHeight)) }
-        if !bulbsBuilt { buildBulbs(); bulbsBuilt = true }
+        if !bulbsBuilt { buildBulbs(); buildSwaySlices(); bulbsBuilt = true }
         lightsLayer.isHidden = false
+        swayLights()
         // The twinkle is slow, so 10 updates/s (5 in power-save mode) is plenty.
         lightsTimer -= 1
         if lightsTimer <= 0 {
@@ -2847,9 +2882,72 @@ final class ScreenOverlay {
                 // brightness 0.55 + 0.45·sin(ω·t + φ), as in the Windows version (0.1…1 over the dimmed bulb)
                 b.layer.opacity = Float(0.55 + 0.45 * sin(c.time * b.omega + b.phase))
             }
+            // (the other forms glow and breathe, or run along the row: 0.1…1 over the dimmed light)
+            let style = lightStyleNow
+            for l in styledLights { l.layer.opacity = Float((LightStyles.level(style, l.idx, c.time) - 0.1) / 0.9) }
         }
     }
     private var lightsTimer = 0
+
+    // ------------------------------------------------------------------ the garlands sway in the wind
+    // Every garland, whatever hangs on it (bulbs, lanterns, papel picado, pumpkins, pennants, fringe, the spruce,
+    // icicles, the strands along the eaves), hangs between hooks along the top and gives in the wind: what hangs
+    // deepest moves furthest. The string is drawn once into a picture (`renderLights`), cut into narrow upright
+    // slices, and each slice is sheared about its top edge by the wind; the lit bulbs (their own layers) are moved
+    // into the slice they hang in, so they go along. The lean follows the wind's strength and direction, and a slow
+    // wave runs along the string on top of it, so it never hangs quite still. Shearing a layer is Core Animation's
+    // work: nothing is drawn again.
+    private var swaySlices: [CALayer] = []
+    private let swaySliceWidth: F = 40
+
+    private func buildSwaySlices() {
+        let band = lightsHeight + 4 * S
+        guard let img = renderImage(width: W, height: band, scale: backingScale, { g in
+            g.translateBy(x: 0, y: -lightsTop)
+            renderLights(g)
+        }) else { return }
+        lightsSprite.hide()
+        let sw = swaySliceWidth * S
+        var x0: F = 0
+        while x0 < W {
+            let w = min(sw, W - x0)
+            let l = CALayer()
+            l.actions = ["transform": NSNull(), "position": NSNull(), "bounds": NSNull(), "contents": NSNull()]
+            l.contents = img
+            l.contentsScale = backingScale
+            l.contentsRect = CGRect(x: x0 / W, y: 0, width: w / W, height: 1)
+            l.bounds = CGRect(x: 0, y: 0, width: w, height: band)
+            l.anchorPoint = CGPoint(x: 0.5, y: 1)              // the top edge: where the string hangs from its hooks
+            l.position = CGPoint(x: x0 + w / 2, y: H - lightsTop)
+            lightsLayer.insertSublayer(l, at: UInt32(swaySlices.count))
+            swaySlices.append(l)
+            x0 += w
+        }
+        // the lit bulbs and lights go into the slice they hang in
+        let bottom = H - lightsTop - band
+        for l in (lightsLayer.sublayers ?? []) where !swaySlices.contains(where: { $0 === l }) {
+            let f = l.frame
+            let i = max(0, min(swaySlices.count - 1, Int(f.midX / sw)))
+            let s0 = F(i) * sw
+            l.removeFromSuperlayer()
+            l.frame = f.offsetBy(dx: -s0, dy: -bottom)
+            swaySlices[i].addSublayer(l)
+        }
+    }
+
+    private func swayLights() {
+        guard !swaySlices.isEmpty else { return }
+        // (the wind's strength: about 1 in a storm, a little either way otherwise)
+        let wind = max(-1.5, min(1.5, c.wind / 140))
+        let t = c.time
+        for l in swaySlices {
+            let gx = Double(l.position.x + screenBounds.minX) / Double(S)   // (in units, so the wave lines up across screens)
+            let lean = wind * 0.16
+                + F(0.045 * sin(t * 0.85 - gx / 260)) * (0.6 + abs(wind))
+                + F(0.02 * sin(t * 2.1 - gx / 95))
+            l.setAffineTransform(CGAffineTransform(a: 1, b: 0, c: -lean, d: 1, tx: 0, ty: 0))
+        }
+    }
 
     private func forEachBulb(_ body: (_ idx: Int, _ bx: F, _ by: F) -> Void) {
         let span = 230 * S, sag = 22 * S, top = lightsTop + 1
@@ -2868,6 +2966,7 @@ final class ScreenOverlay {
     private func buildBulbs() {
         // the papel picado has no lights of its own
         if c.theme == .muertos { return }
+        if lightStyleNow != LightStyles.coloured { buildStyledLights(); return }
         let scale = backingScale
         let w = 7 * S, h = 11 * S, bw = 26 * S, bh = 28 * S
         let autumn = c.theme == .efteraar
@@ -2903,7 +3002,36 @@ final class ScreenOverlay {
         }
     }
 
+    /// A layer for each light of the Christmas string's other forms, holding its picture at full brightness; its
+    /// opacity follows how brightly it is lit (renderLightsLayer). One picture per kind and colour, made once.
+    private func buildStyledLights() {
+        let style = lightStyleNow, S = self.S
+        var pictures: [String: CGImage] = [:]
+        for p in LightStyles.points(style, w: W, s: S, top: lightsTop) {
+            let b = LightStyles.box(p.kind, s: S)
+            let key = "\(p.kind)-\(p.colour)"
+            let img = pictures[key] ?? renderImage(width: b.w, height: b.h, scale: backingScale) { g in
+                LightStyles.drawPoint(g, b.ax, b.ay, p.kind, p.colour, 1, s: S)
+            }
+            pictures[key] = img
+            let l = CALayer()
+            l.contents = img
+            l.contentsScale = backingScale
+            l.frame = CGRect(x: p.x - b.ax, y: H - (p.y - b.ay + b.h), width: b.w, height: b.h)
+            l.actions = ["opacity": NSNull()]
+            styledLights.append((l, p.idx))
+            lightsLayer.addSublayer(l)
+        }
+    }
+
     private func renderLights(_ g: CGContext) {
+        // the Christmas string's other forms: what never changes, and every light dimmed (lit by buildStyledLights)
+        let style = lightStyleNow
+        if style != LightStyles.coloured {
+            LightStyles.drawBase(g, style, w: W, s: S, top: lightsTop)
+            for p in LightStyles.points(style, w: W, s: S, top: lightsTop) { LightStyles.drawPoint(g, p.x, p.y, p.kind, p.colour, 0.1, s: S) }
+            return
+        }
         let span = 230 * S, sag = 22 * S, top = lightsTop + 1
         // Autumn's form is a garland: a brown vine with leaves hanging from it, and small lanterns where the
         // bulbs are (their lit panes are the twinkling layers, see buildBulbs).

@@ -19,12 +19,18 @@ final class Settings {
     var nisseCount = 3         // pr. skærm
     var powerSave = 2          // 0 = fra, 1 = altid til, 2 = kun på batteri
     var soundLevel = 1         // 0 = lav, 1 = middel, 2 = høj
+    var autostart = true   // "Start ved login": the installed app keeps its login item while this is on (Controller.ensureAutostart)
+    var windowLights = false   // cluster lights round the edges of the windows on the desktop (WindowLights.swift)
+    var lightStyle = 0         // the Christmas string: 0 = coloured bulbs, 1 warm white, 2 small warm lights, 3 icicles, 4 spruce garland, 5 American (LightStyles)
     var frameRate = 20         // billeder/s når scenen er rolig (12, 20, 30 eller 60)
     var snowmanSeenStage = 0
     var ofrendaSeconds = 0.0   // how long the ofrenda (De dødes dag) has been built on: a step for every hour the app runs
     var calendarYear = 0
     var firstRun: Date? = nil, lastDoorNotice: Date? = nil
     var openedDoors = Set<Int>()
+    /// The global hotkeys, one per action in the order of Hotkeys.names, as text ("Ctrl+Alt+Shift+H"; empty = none).
+    /// A key missing from the file keeps its default, as on Windows.
+    var hotkeys = Hotkeys.defaults
     private var loadFailed = false
 
     static var fileURL: URL {
@@ -66,6 +72,9 @@ final class Settings {
         s.cameraPausesScreens = b("CameraPausesScreens", s.cameraPausesScreens)
         s.plowSound = b("PlowSound", s.plowSound)
         s.soundLevel = max(0, min(2, i("SoundLevel", s.soundLevel)))
+        s.lightStyle = max(0, min(LightStyles.count - 1, i("LightStyle", s.lightStyle)))
+        s.autostart = b("Autostart", s.autostart)
+        s.windowLights = b("WindowLights", s.windowLights)
         s.snowLevel = max(0, min(3, i("SnowLevel", s.snowLevel)))
         s.nisseCount = max(1, min(12, i("NisseCount", s.nisseCount)))
         s.powerSave = max(0, min(2, i("PowerSave", s.powerSave)))
@@ -87,6 +96,7 @@ final class Settings {
         if let od = d["OpenedDoors"] {
             for part in od.split(separator: ",") { if let n = Int(part), (1...24).contains(n) { s.openedDoors.insert(n) } }
         }
+        for (k, name) in Hotkeys.names.enumerated() { if let hk = d[name] { s.hotkeys[k] = Hotkeys.normal(hk) } }
         return s
     }
 
@@ -97,13 +107,13 @@ final class Settings {
         let lines = [
             "Snow=" + b(snow), "SnowGround=" + b(snowGround), "Santa=" + b(santa),
             "Nisser=" + b(nisser), "Lights=" + b(lights), "PauseFullscreen=" + b(pauseFullscreen),
-            "Snowman=" + b(snowman), "AllScreens=" + b(allScreens), "Plow=" + b(plow), "WindowSnow=" + b(windowSnow), "CameraHat=" + b(cameraHat), "CameraFront=" + b(cameraFront), "CameraBeard=" + b(cameraBeard), "CameraSuit=" + b(cameraSuit), "Sound=" + b(sound), "CameraPausesScreens=" + b(cameraPausesScreens), "PlowSound=" + b(plowSound), "SoundLevel=\(soundLevel)",
+            "Snowman=" + b(snowman), "AllScreens=" + b(allScreens), "Plow=" + b(plow), "WindowSnow=" + b(windowSnow), "CameraHat=" + b(cameraHat), "CameraFront=" + b(cameraFront), "CameraBeard=" + b(cameraBeard), "CameraSuit=" + b(cameraSuit), "Sound=" + b(sound), "CameraPausesScreens=" + b(cameraPausesScreens), "PlowSound=" + b(plowSound), "SoundLevel=\(soundLevel)", "LightStyle=\(lightStyle)", "WindowLights=" + b(windowLights), "Autostart=" + b(autostart),
             "SnowLevel=\(snowLevel)", "NisseCount=\(nisseCount)", "PowerSave=\(powerSave)", "FrameRate=\(frameRate)",
             "Theme=\(theme)", "Kite=" + b(kite), "CameraHalloween=\(cameraHalloween)", "Folk=\(folk)", "Carnival=\(carnival)", "AutoUpdate=" + b(autoUpdate), "LastVersion=" + lastVersion, "Language=" + language,
             "SnowmanSeenStage=\(snowmanSeenStage)", "OfrendaSeconds=\(Int(ofrendaSeconds))", "CalendarYear=\(calendarYear)",
             "FirstRun=" + ds(firstRun), "LastDoorNotice=" + ds(lastDoorNotice),
             "OpenedDoors=" + openedDoors.sorted().map(String.init).joined(separator: ","),
-        ]
+        ] + zip(Hotkeys.names, hotkeys).map { $0 + "=" + $1 }
         do {
             try FileManager.default.createDirectory(at: Settings.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             // atomically: written to a temp file and swapped in, so a crash never leaves half a file

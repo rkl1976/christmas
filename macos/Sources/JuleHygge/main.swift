@@ -64,6 +64,8 @@ if let a = args.first(where: { $0.hasPrefix("--opdatering-test=") }) {
 }
 // --sprog-test: prints the languages found for the menu, the automatic choice, and what each lacks; and quits.
 if args.contains("--sprog-test") { Lang.test(); exit(0) }
+// --lys-test=DIR: every form of the Christmas string into one picture (DIR/julelys.png), without a screen
+if let a = args.first(where: { $0.hasPrefix("--lys-test=") }) { LightStyles.test(dir: String(a.dropFirst(11))); exit(0) }
 
 // --folk-test: prints whether this Mac's language and region give nisser or elves (and the rule for other
 // locales), and quits. JULE_LOCALE=en_US pretends to be that locale.
@@ -81,9 +83,18 @@ if let a = args.first(where: { $0.hasPrefix("--nissedragt-test=") }) {
     exit(0)
 }
 let isChild = ProcessInfo.processInfo.environment["JULE_SUPERVISOR"] != nil
-let testFlags = ["--nissehue-test", "--vejr-test", "--opdatering-test", "--kamera-replay", "--kamera-scene-test", "--kalender", "--julemand", "--sneplov", "--snapshot", "--effekt", "--skærmskift-test"]
+let testFlags = ["--nissehue-test", "--vejr-test", "--opdatering-test", "--kamera-replay", "--kamera-scene-test", "--kalender", "--julemand", "--sneplov", "--snapshot", "--effekt", "--skærmskift-test", "--indstillinger"]
 let wantsSupervisor = !isChild && ProcessInfo.processInfo.environment["JULE_NO_SUPERVISOR"] == nil
     && !args.dropFirst().contains(where: { a in testFlags.contains(where: { a.hasPrefix($0) }) })
+
+// Only one app per settings file, whatever its bundle id or folder: the top process (the supervisor, or the app
+// when it runs without one) holds an exclusive lock on "<settings file>.lock" until it exits. The kernel takes the
+// lock in one step, so copies started in the same instant at login cannot both get it (the bundle id checks below
+// can: the supervisor is not registered as an app, and a child is only after it has started), and it lets go
+// when the process dies, so a crash never leaves it held. A test copy with its own JULE_SETTINGS still runs
+// beside the installed app.
+if !isChild && !SingleInstance.acquire() { exit(0) }
+
 if wantsSupervisor {
     if let id = Bundle.main.bundleIdentifier,
        NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != getpid() }) {
@@ -123,11 +134,25 @@ if let id = Bundle.main.bundleIdentifier,
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)   // no Dock icon; lives in the menu bar
+// macOS must not reopen the app after a restart ("Reopen windows when logging back in"): the login item is the
+// only way it starts by itself, so "Start ved login" turned off means off, and a test copy is never brought back.
+app.disableRelaunchOnLogin()
 if let icon = AppIcon.image(size: 512, background: true, scale: 1) { app.applicationIconImage = icon }
 
 Controller.migrateAutostart()
 let controller = Controller()
+Controller.ensureAutostart(controller.cfg)
+CopyRepair.start(controller.cfg)   // other copies lose their login items and are quit (only in the installed app)
 if args.contains("--kalender") { controller.showCalendar() }
+// --indstillinger opens the settings window at start (--indstillinger=N on page N); --indstillinger-billeder=DIR
+// saves every page as a PNG, drawn by the window without showing it, and quits.
+if let a = args.first(where: { $0.hasPrefix("--indstillinger-billeder=") }) {
+    controller.writeSettingsPictures(to: String(a.dropFirst(25)))
+    exit(0)
+}
+if let a = args.first(where: { $0 == "--indstillinger" || $0.hasPrefix("--indstillinger=") }) {
+    DispatchQueue.main.async { controller.showSettings(page: Int(a.dropFirst(16))) }
+}
 // --sneplov sends the snow plow after 3 s; --sneplov=N after N seconds (handy for testing).
 for a in args {
     if a == "--sneplov" { controller.sendPlowAfter(3) }

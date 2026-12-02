@@ -376,6 +376,7 @@ namespace JuleHygge
 
             // What seldom changes is kept as pictures (LayerKept.cs) and drawn again only when it has changed.
             RefreshLedges();
+            RefreshWindowLights();
             P(8);
             RefreshLights(dt);
             P(9);
@@ -2132,7 +2133,10 @@ namespace JuleHygge
         }
 
         // One bulb hanging from (bx, by) on the wire, lit `br` (0.1 to 1): its glow, the socket, the bulb and its shine.
-        void DrawBulb(Graphics lg, float bx, float by, Color col, float br)
+        void DrawBulb(Graphics lg, float bx, float by, Color col, float br) { DrawBulbAt(lg, bx, by, col, br, S); }
+
+        // (static, with the scale given, so --lys-test can draw the string without a screen)
+        static void DrawBulbAt(Graphics lg, float bx, float by, Color col, float br, float S)
         {
             float w = 7 * S, h = 11 * S;
             using (var glow = new SolidBrush(Color.FromArgb((int)(70 * br), col)))

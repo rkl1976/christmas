@@ -12,6 +12,10 @@ Snow settles along the bottom of the viewport. Three children build a snowman ov
 
 Snow pauses in background tabs. It respects reduced motion by default, and the toolbar panel lets you turn it on explicitly. The extension stores the on/off setting locally and makes no network requests. Browser-controlled pages, such as settings and extension stores, are outside its scope.
 
+## Dark mode
+
+Choose **Turn on site dark mode** in the toolbar panel to darken a light-themed site. The preference is saved locally per origin and works independently of the snow. The color filter preserves ordinary photos, videos, and the snow overlay. CSS background images, inline icons, and custom page effects may look different. Use the same button to restore the site's original colors.
+
 ## Santa artwork
 
 `assets/santa.png` and `assets/reindeer-gallop.png` are original artwork generated with OpenAI's built-in ImageGen tool. The extension crops the sleigh from the first image and gives each reindeer its own offset in the eight-pose gallop cycle.

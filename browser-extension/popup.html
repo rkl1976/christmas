@@ -4,8 +4,10 @@
     <meta charset="utf-8">
     <title>JuleHygge Snow</title>
     <style>
+        :root { color-scheme: light dark; }
         body { width: 240px; padding: 12px; font: 14px system-ui; }
         button { padding: 6px 12px; }
+        #dark-mode { display: block; margin-top: 12px; }
     </style>
 </head>
 <body>
@@ -13,6 +15,8 @@
     <p id="status" role="status"></p>
     <button id="toggle" type="button" disabled></button>
     <button id="santa" type="button" disabled>Send Santa</button>
+    <button id="dark-mode" type="button" aria-pressed="false" disabled>Dark mode for this site</button>
+    <p id="dark-mode-status" role="status" hidden></p>
     <script src="popup.js"></script>
 </body>
 </html>

@@ -8,8 +8,10 @@
     if (!context) return;
 
     host.setAttribute("aria-hidden", "true");
+    host.setAttribute("data-julehygge-overlay", "");
     host.style.cssText = "all:initial!important;position:fixed!important;inset:0!important;" +
-        "display:block!important;pointer-events:none!important;z-index:2147483647!important;";
+        "display:block!important;pointer-events:none!important;z-index:2147483647!important;" +
+        "filter:var(--julehygge-overlay-filter,none)!important;";
     canvas.style.cssText = "display:block;width:100%;height:100%;pointer-events:none;";
     shadow.append(canvas);
 

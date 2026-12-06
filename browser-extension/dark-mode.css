@@ -1,0 +1,9 @@
+html[data-julehygge-dark] {
+    --julehygge-overlay-filter: invert(1);
+    filter: invert(1) !important;
+}
+
+/* Preserve the colors of the overlay and ordinary media through the page filter. */
+html[data-julehygge-dark] :is(img, video, canvas, iframe) {
+    filter: invert(1) !important;
+}

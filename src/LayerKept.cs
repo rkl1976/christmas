@@ -195,6 +195,7 @@ namespace JuleHygge
         Picture lightsBase;
         int lightsBaseForm = -1;
         Picture[] bulbPics;
+        bool photoBulbCache;
 
         void RenderBulbs()
         {
@@ -206,7 +207,13 @@ namespace JuleHygge
                 lightsBaseForm = form;
                 using (var lg = lightsBase.Begin()) RenderLights(lg, false);
             }
-            if (bulbPics == null) bulbPics = new Picture[BulbColors.Length * BulbLevels];
+            if (bulbPics == null || photoBulbCache != c.Christmas)
+            {
+                if (bulbPics != null)
+                    foreach (var bulb in bulbPics) if (bulb != null) bulb.Dispose();
+                bulbPics = new Picture[BulbColors.Length * BulbLevels];
+                photoBulbCache = c.Christmas;
+            }
             memcpy(lightsPic.Pixels, lightsBase.Pixels, new UIntPtr((ulong)lightsPic.W * (ulong)lightsPic.H * 4));
             float span = 230 * S, sag = 22 * S, top = 1;
             int idx = 0, ax = (int)Math.Ceiling(13 * S) + 2;

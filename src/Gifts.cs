@@ -156,6 +156,7 @@ namespace JuleHygge
                     continue;
                 }
                 best.Fetch = gift;
+                best.GiftPickup = 0;
                 gift.Wanted = best;
             }
         }
@@ -169,6 +170,7 @@ namespace JuleHygge
             {
                 if (gift.Wanted == n) gift.Wanted = null;
                 n.Fetch = null;
+                n.GiftPickup = 0;
                 return false;
             }
             float gx = gift.X - ScreenBounds.X;
@@ -182,6 +184,12 @@ namespace JuleHygge
                 n.WalkPhase += dt * n.Speed * 1.3f / (4.5f * S);
                 return true;
             }
+            if (n.GiftPickup == 0 && Math.Abs(gx - n.X) > 0.1f)
+                n.Dir = gx > n.X ? 1 : -1;
+            n.GiftPickup = Math.Min(1, n.GiftPickup + dt / 0.85f);
+            n.State = 1;
+            if (n.GiftPickup < 1) return true;
+            n.GiftPickup = 0;
             n.CarriesGift = true;
             n.Gift = Gifts[gift.Colour % Gifts.Length];
             gift.State = GiftDrop.Gone;
@@ -230,19 +238,28 @@ namespace JuleHygge
             float s = GiftScale;
             var pic = giftPics[colour] = new Picture((int)Math.Ceiling(15 * s) + 2, (int)Math.Ceiling(15 * s) + 2);
             using (var pg = pic.Begin())
+                if (!DrawGiftSprite(pg, colour, 7.5f * s, 14.5f * s, s))
+                    DrawWrappedGift(pg, colour, 7.5f * s, 14.5f * s, s);
+            return pic;
+        }
+
+        static void DrawWrappedGift(Graphics target, int colour, float center, float bottom, float scale)
+        {
+            float w = (colour == 1 ? 13 : colour == 2 ? 8 : 10) * scale;
+            float h = (colour == 1 ? 7 : colour == 2 ? 11 : 9) * scale;
+            float x = center - w / 2, y = bottom - h;
+            Color ribbon = colour % 2 == 0 ? Gold : Color.FromArgb(245, 232, 210);
             using (var box = new SolidBrush(Gifts[colour]))
             using (var shade = new SolidBrush(Color.FromArgb(46, 0, 0, 0)))
-            using (var rib = new Pen(Gold, 1.7f * s))
+            using (var rib = new Pen(ribbon, 1.4f * scale))
             {
-                float x = 2 * s, y = 4.5f * s, w = 11 * s, h = 10 * s;
-                pg.FillRectangle(box, x, y, w, h);
-                pg.FillRectangle(shade, x, y + h * 0.72f, w, h * 0.28f);
-                pg.DrawLine(rib, x + w / 2, y, x + w / 2, y + h);
-                pg.DrawLine(rib, x, y + h / 2, x + w, y + h / 2);
-                pg.DrawEllipse(rib, x + w / 2 - 3.3f * s, y - 3.2f * s, 3.2f * s, 3.2f * s);
-                pg.DrawEllipse(rib, x + w / 2 + 0.1f * s, y - 3.2f * s, 3.2f * s, 3.2f * s);
+                target.FillRectangle(box, x, y, w, h);
+                target.FillRectangle(shade, x, y + h * 0.72f, w, h * 0.28f);
+                target.DrawLine(rib, center, y, center, bottom);
+                target.DrawLine(rib, x, y + h / 2, x + w, y + h / 2);
+                target.DrawEllipse(rib, center - 3.2f * scale, y - 3.2f * scale, 3.2f * scale, 3.2f * scale);
+                target.DrawEllipse(rib, center, y - 3.2f * scale, 3.2f * scale, 3.2f * scale);
             }
-            return pic;
         }
 
         // Lays a picture over the frame at x, y, as strong as `alpha` (0 to 255) says.
@@ -292,7 +309,24 @@ namespace JuleHygge
                 if (gift.State != GiftDrop.Falling)
                 {
                     // on the snow, sunk a little into it (before the plow: on the snow it pushes)
-                    y = GroundTop(x) + 1.5f * S - (gift.State == GiftDrop.Pushed ? PlowPileHeight * S * PlowScale * 0.5f : 0);
+                    y = GroundTop(x) + 1.5f * S - (gift.State == GiftDrop.Pushed ? snowAtBlade * S * PlowScale * 0.4f : 0);
+                    var picker = gift.Wanted;
+                    if (picker != null && picker.GiftPickup > 0.28f)
+                    {
+                        float lift = (picker.GiftPickup - 0.28f) / 0.72f;
+                        lift *= lift * (3 - 2 * lift);
+                        float size = S * picker.Size;
+                        var grip = NisseGiftAnchor(picker.Personality);
+                        float handX = picker.X + picker.Dir * grip.X * size;
+                        float handY = groundY - HeapAt(picker.X) + 2 * S + grip.Y * size;
+                        x += (handX - x) * lift;
+                        y += (handY - y) * lift;
+                        float scale = s + (size * 0.9f - s) * lift;
+                        Mark(x - 9 * scale, y - 17 * scale, 18 * scale, 19 * scale);
+                        if (!DrawGiftSprite(g, gift.Colour % Gifts.Length, x, y, scale))
+                            DrawWrappedGift(g, gift.Colour % Gifts.Length, x, y, scale);
+                        continue;
+                    }
                     g.Flush(FlushIntention.Sync);
                     int px = (int)Math.Round(x - pic.W / 2f), py = (int)Math.Round(y - pic.H);
                     Mark(px, py, pic.W, pic.H);
@@ -302,14 +336,24 @@ namespace JuleHygge
                 // sailing down: the canopy over it, swinging a little with the sway, and its lines to the box
                 float swing = (float)Math.Sin(gift.Age * 2.3) * 0.16f;
                 float boxTop = y - 15 * s, cx = x + swing * 26 * s, cy = boxTop - 21 * s, half = 15 * s;
-                Mark(Math.Min(x, cx) - half - 2, cy - 11 * s, 2 * half + Math.Abs(cx - x) + 4, y - cy + 12 * s);
+                Mark(Math.Min(x, cx) - half - 4, cy - 21 * s, 2 * half + Math.Abs(cx - x) + 8, y - cy + 24 * s);
                 using (var line = new Pen(Color.FromArgb(200, 235, 235, 240), Math.Max(1f, 0.7f * s)))
                 {
-                    g.DrawLine(line, cx - half * 0.9f, cy, x - 4 * s, boxTop + 4 * s);
+                    g.DrawLine(line, cx - half * 0.88f, cy - swing * half, x - 4 * s, boxTop + 4 * s);
                     g.DrawLine(line, cx, cy, x, boxTop + 3 * s);
-                    g.DrawLine(line, cx + half * 0.9f, cy, x + 4 * s, boxTop + 4 * s);
+                    g.DrawLine(line, cx + half * 0.88f, cy + swing * half, x + 4 * s, boxTop + 4 * s);
                 }
-                using (var canopy = new GraphicsPath())
+                Bitmap fabric = ChristmasSprites.Parachute;
+                if (fabric != null)
+                {
+                    float height = half * (1.0f + 0.05f * (float)Math.Sin(gift.Age * 5));
+                    var canopyPose = g.Save();
+                    g.TranslateTransform(cx, cy);
+                    g.RotateTransform(swing * 180f / (float)Math.PI);
+                    g.DrawImage(fabric, new RectangleF(-half, -height, 2 * half, height + 1.5f * s));
+                    g.Restore(canopyPose);
+                }
+                else using (var canopy = new GraphicsPath())
                 {
                     canopy.AddArc(cx - half, cy - 10 * s, 2 * half, 20 * s, 180, 180);
                     canopy.CloseFigure();
@@ -320,8 +364,16 @@ namespace JuleHygge
                         for (int k = -2; k <= 2; k += 2) g.FillRectangle(red, cx + (k - 0.5f) * half * 0.4f, cy - 10 * s, half * 0.4f, 10 * s);
                     g.Restore(clip);
                 }
-                g.Flush(FlushIntention.Sync);
-                BlendPicture(pic, (int)Math.Round(x - pic.W / 2f), (int)Math.Round(y - pic.H), 255);
+                var parcel = g.Save();
+                g.TranslateTransform(x, y - 7 * s);
+                g.RotateTransform(swing * 100);
+                bool drawn = DrawGiftSprite(g, gift.Colour % Gifts.Length, 0, 7 * s, s);
+                g.Restore(parcel);
+                if (!drawn)
+                {
+                    g.Flush(FlushIntention.Sync);
+                    BlendPicture(pic, (int)Math.Round(x - pic.W / 2f), (int)Math.Round(y - pic.H), 255);
+                }
             }
         }
 

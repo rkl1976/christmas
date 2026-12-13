@@ -272,6 +272,8 @@ namespace JuleHygge
     class Nisse
     {
         public float X, Dir, Speed, WalkPhase, T, StateTimer, Size;
+        public int Personality;
+        public float GiftPickup;
         public int State;          // 0 = går, 1 = står stille, 2 = vinker
         public bool CarriesGift;
         // Walking in from an edge, walking out for good, or walking over to the neighbouring screen.

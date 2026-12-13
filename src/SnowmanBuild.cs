@@ -33,6 +33,7 @@ namespace JuleHygge
             public int Look;              // which of the three children (clothes and size)
             public float Size, Speed;     // Speed in units per second
             public float X, Dir = 1, Lift, WalkPhase, T, TargetX, FaceDir, ThrowT = -1;
+            public float JumpPhase;
             public int Pose, Want;        // the pose drawn now, and the one to take at the target
             public bool Waving;           // the plow is passing (set by the layer)
         }
@@ -67,6 +68,14 @@ namespace JuleHygge
                 new Kid { Look = 0, Size = 1f, Speed = 30 },
                 new Kid { Look = 1, Size = 0.95f, Speed = 30 },
                 new Kid { Look = 2, Size = 0.8f, Speed = 24 } };
+            for (int i = Kids.Length - 1; i > 0; i--)
+            {
+                int other = rnd.Next(i + 1);
+                int look = Kids[i].Look;
+                Kids[i].Look = Kids[other].Look;
+                Kids[other].Look = look;
+            }
+            foreach (var kid in Kids) kid.Size *= 0.94f + (float)rnd.NextDouble() * 0.12f;
             float f;
             if (float.TryParse(Environment.GetEnvironmentVariable("JULE_SNOWMAN_SPEED"), NumberStyles.Float,
                     CultureInfo.InvariantCulture, out f) && f > 0) speed = f;
@@ -90,11 +99,11 @@ namespace JuleHygge
             float lo = PlayHalfWidth + 40, hi = Math.Max(lo, widthU - PlayHalfWidth - 40);
             if (!started)
             {
-                // The app may start in the middle of a build: somewhere, some way along.
+                // Start a fresh build at a randomly chosen site.
                 started = true;
                 SiteX = lo + R() * (hi - lo);
                 State = Building;
-                T = R() * BuildTime * 0.95f;
+                T = 0;
                 // JULE_SNOWMAN_START=T[,X] (tests and pictures, as on macOS): the build starts T seconds along, X units
                 // from the screen's left edge. 893 gives the finished snowman and the snowball fight a few seconds in.
                 string at = Environment.GetEnvironmentVariable("JULE_SNOWMAN_START");
@@ -335,6 +344,7 @@ namespace JuleHygge
                 if (k.T > 200 * (float)Math.PI) k.T -= 200 * (float)Math.PI;
                 k.TargetX = Math.Max(10, Math.Min(widthU - 10, k.TargetX));
                 float d = k.TargetX - k.X;
+                int previousPose = k.Pose;
                 if (k.Waving)
                 {
                     k.Pose = Wave;
@@ -365,7 +375,9 @@ namespace JuleHygge
                     if (before < 0.3f && k.ThrowT >= 0.3f) ThrowAt(k, k == Kids[0] ? Kids[1] : Kids[0]);
                     if (k.ThrowT > 0.7f) k.ThrowT = -1;
                 }
-                k.Lift = k.Pose == Jump ? Math.Abs((float)Math.Sin(k.T * 6)) * 7 : 0;
+                k.JumpPhase = previousPose == Jump && k.Pose == Jump ? k.JumpPhase + dt : 0;
+                float landing = Math.Min(1, k.JumpPhase / 0.47f);
+                k.Lift = k.Pose == Jump ? 28 * landing * (1 - landing) : 0;
             }
         }
 

@@ -1181,6 +1181,7 @@ namespace JuleHygge
             if (c.Halloween) { DrawWitch(t); g.Restore(st); return; }
             if (c.Karneval) { DrawBandTruck(t); g.Restore(st); return; }
             g.RotateTransform((float)Math.Cos(c.SantaPhase * 0.9) * -4f * c.SantaDir);
+            if (c.Christmas && DrawSantaSprites(t)) { g.Restore(st); return; }
 
             float[] rx = { 80, 140, 200, 260 };
             float[] ry = new float[4];
@@ -1339,9 +1340,9 @@ namespace JuleHygge
         // An orange plow truck clears the taskbar when the snow gets high, alternating direction each run.
         // Snow it scrapes up builds a growing pile in front of the blade and is thrown up as chunks.
         // (Kind: which leaf this is, when the plow is autumn's leaf collector)
-        class PlowBit { public float X, Y, VX, VY, Life, Max, Size; public bool Smoke; public int Kind; }
+        class PlowBit { public float X, Y, VX, VY, Life, Max, Size; public bool Smoke, BladeSnow, Salt, Settled; public int Kind; }
         readonly List<PlowBit> plowBits = new List<PlowBit>();
-        float plowSmokeTimer, plowChunkAcc;
+        float plowSmokeTimer, plowChunkAcc, plowSaltAcc, snowAtBlade;
         const float PlowScale = Controller.PlowScale;
 
         // The truck itself is driven by the Controller in global coordinates, so one plow drives continuously
@@ -1365,6 +1366,7 @@ namespace JuleHygge
         void UpdatePlow(float dt)
         {
             float sc = S * PlowScale;
+            float previousLoad = c.Plow.Pushed;
             if (plowActive)
             {
                 // Everything between the edge where the plow entered this screen and the blade stays scraped down.
@@ -1379,11 +1381,29 @@ namespace JuleHygge
                         if (heap[i] > residue) { c.Plow.Pushed += heap[i] - residue; heap[i] = residue; }
                 }
             }
+            float incoming = plowActive && dt > 0 ? (c.Plow.Pushed - previousLoad) / (dt * S) : 0;
+            snowAtBlade += (Math.Min(30f, incoming * 0.18f) - snowAtBlade) * Math.Min(1f, dt * 7);
             PlowGifts(sc);
             if (PlowOnScreen)
             {
                 float gy = groundY - HeapAt(plowX) + S;
                 float ph = PlowPileHeight;
+                if (c.Christmas)
+                {
+                    plowSaltAcc += dt * 30;
+                    while (plowSaltAcc >= 1)
+                    {
+                        plowSaltAcc -= 1;
+                        plowBits.Add(new PlowBit {
+                            Salt = true,
+                            X = plowX - plowDir * (94 + 4 * Rnd()) * sc,
+                            Y = gy - 7 * sc,
+                            VX = -plowDir * (24 + 82 * Rnd()) * S,
+                            VY = -(12 + 30 * Rnd()) * S,
+                            Life = 2.4f, Max = 2.4f, Size = (0.65f + Rnd() * 0.65f) * S
+                        });
+                    }
+                }
                 if (c.Halloween)
                 {
                     if (ph > 5)
@@ -1460,19 +1480,20 @@ namespace JuleHygge
                         }
                     }
                 }
-                else if (ph > 10)
+                else if (snowAtBlade > 3)
                 {
-                    plowChunkAcc += dt * 30;
+                    plowChunkAcc += dt * Math.Min(48, snowAtBlade * 2f);
                     while (plowChunkAcc >= 1)
                     {
                         plowChunkAcc -= 1;
                         var b = new PlowBit();
-                        b.X = plowX + plowDir * (70 + Rnd() * ph) * sc;
-                        b.Y = gy - ph * sc;
-                        b.VX = plowDir * (80 + Rnd() * 140) * S;
-                        b.VY = -(60 + Rnd() * 140) * S;
+                        b.X = plowX + plowDir * (63 + Rnd() * 8) * sc;
+                        b.Y = gy - (4 + snowAtBlade * 0.55f + Rnd() * 5) * sc;
+                        b.VX = plowDir * (Controller.PlowSpeed * PlowScale + 25 + Rnd() * 105) * S;
+                        b.VY = -(42 + Rnd() * 105) * S;
                         b.Max = b.Life = 2f;
-                        b.Size = (1.5f + Rnd() * 2.5f) * S;
+                        b.Size = (0.65f + Rnd() * 1.45f) * S;
+                        b.BladeSnow = true;
                         plowBits.Add(b);
                     }
                 }
@@ -1487,7 +1508,7 @@ namespace JuleHygge
                     b.VX = -plowDir * 25 * S;
                     b.VY = -30 * S;
                     b.Max = b.Life = 1.6f;
-                    b.Size = 5 * S;
+                    b.Size = (c.Christmas ? 1.8f : 5f) * S;
                     plowBits.Add(b);
                 }
 
@@ -1503,9 +1524,22 @@ namespace JuleHygge
             {
                 var b = plowBits[i];
                 b.Life -= dt;
+                if (b.Salt)
+                {
+                    if (b.Life <= 0) { plowBits.RemoveAt(i); continue; }
+                    if (!b.Settled)
+                    {
+                        b.X += b.VX * dt;
+                        b.Y += b.VY * dt;
+                        b.VY += 420 * S * dt;
+                        float surface = groundY - HeapAt(b.X);
+                        if (b.Y >= surface) { b.Y = surface - b.Size * 0.5f; b.Settled = true; }
+                    }
+                    continue;
+                }
                 b.X += b.VX * dt;
                 b.Y += b.VY * dt;
-                if (b.Smoke) b.Size += 6 * S * dt;
+                if (b.Smoke) b.Size += (c.Christmas ? 2.5f : 6) * S * dt;
                 else b.VY += 420 * S * dt;
                 if (b.Life <= 0 || (!b.Smoke && b.VY > 0 && b.Y >= groundY - HeapAt(b.X))) plowBits.RemoveAt(i);
             }
@@ -1533,9 +1567,14 @@ namespace JuleHygge
             {
                 if (autumn && !b.Smoke) continue;
                 Mark(b.X - b.Size, b.Y - b.Size, b.Size * 2, b.Size * 2);
-                int a = b.Smoke ? (int)(90 * b.Life / b.Max) : 235;
-                using (var br = new SolidBrush(b.Smoke ? Color.FromArgb(a, 120, 120, 125) : Color.FromArgb(a, 250, 252, 255)))
-                    g.FillEllipse(br, b.X - b.Size, b.Y - b.Size, b.Size * 2, b.Size * 2);
+                int a = b.Smoke ? (int)((c.Christmas ? 52 : 90) * b.Life / b.Max) :
+                    b.Salt ? (int)(235 * Math.Min(1, b.Life * 1.8f)) : b.BladeSnow ? 208 : 235;
+                Color pigment = b.Smoke ? Color.FromArgb(a, 120, 120, 125) :
+                    b.Salt ? Color.FromArgb(a, 224, 206, 166) : Color.FromArgb(a, 250, 252, 255);
+                using (var br = new SolidBrush(pigment))
+                    if (b.Salt) g.FillRectangle(br, b.X - b.Size, b.Y - b.Size * 0.5f, b.Size * 1.5f, b.Size);
+                    else if (b.BladeSnow) g.FillEllipse(br, b.X - b.Size, b.Y - b.Size * 0.55f, b.Size * 2, b.Size * 1.1f);
+                    else g.FillEllipse(br, b.X - b.Size, b.Y - b.Size, b.Size * 2, b.Size * 2);
             }
             if (!PlowOnScreen) return;
 
@@ -1552,6 +1591,7 @@ namespace JuleHygge
             if (c.Nytaar) { DrawSweeper(ph); g.Restore(st); return; }
             if (c.Karneval) { DrawStreetSweepers(ph); g.Restore(st); return; }
             if (autumn) { DrawLeafCollector(ph); g.Restore(st); return; }
+            if (c.Christmas && DrawPlowSprite(snowAtBlade)) { g.Restore(st); return; }
 
             Color orange = Color.FromArgb(235, 130, 20), orangeDark = Color.FromArgb(185, 95, 10);
             using (var o = new SolidBrush(orange))
@@ -1652,7 +1692,7 @@ namespace JuleHygge
         }
 
         // Number of nisser above/below the chosen count right now (drifts by at most ±2).
-        int nisseOffset;
+        int nisseOffset, nextNissePersonality;
         // Places lent to (−) or borrowed from (+) the neighbouring screens. A nisse that walks over to the neighbour
         // takes its place along: the old screen adds no new one for it, and the new screen sends nobody away.
         // (Before, every crossing made a new nisse on the old screen while the new screen's surplus one was still
@@ -1958,6 +1998,12 @@ namespace JuleHygge
             else n.X = 60 * S + Rnd() * (W - 120 * S);
             n.Speed = (22 + Rnd() * 18) * S;
             n.Size = 0.85f + Rnd() * 0.3f;
+            if (c.Christmas && c.WalkerFolk == Folk.Nisser)
+            {
+                n.Personality = nextNissePersonality++ % NisseHeights.Length;
+                n.Size = NisseHeights[n.Personality] * (0.95f + Rnd() * 0.1f);
+                n.Speed = NisseSpeeds[n.Personality] * S;
+            }
             n.Tunic = Tunics[rnd.Next(Tunics.Length)];
             n.Mitten = n.Tunic.R > 140 ? Color.FromArgb(40, 105, 65) : HatRed;
             n.CarriesGift = Rnd() < 0.4f;
@@ -1987,7 +2033,7 @@ namespace JuleHygge
             float gy = groundY - HeapAt(n.X) + 2 * S;
             // (carnival's flag bearer holds her flag higher and farther out than a nisse reaches)
             if (c.Karneval) Mark(n.X - 38 * sc, gy - 84 * sc, 76 * sc, 92 * sc);
-            else Mark(n.X - 32 * sc, gy - 72 * sc, 64 * sc, 80 * sc);
+            else Mark(n.X - 46 * sc, gy - 72 * sc, 92 * sc, 80 * sc);
 
             var st = g.Save();
             g.TranslateTransform(n.X, gy);
@@ -2005,6 +2051,7 @@ namespace JuleHygge
                 case Folk.Paekapikk: DrawPaekapikk(n); g.Restore(st); return;
             }
 
+            if (DrawNisseSprite(n)) { g.Restore(st); return; }
             bool walking = n.State == 0;
             float p = n.WalkPhase;
             float legA = walking ? (float)Math.Sin(p) * 0.55f : 0f;
@@ -2108,7 +2155,7 @@ namespace JuleHygge
             float span = 230 * S, sag = 22 * S, top = 1;
             int perSpan = 4, idx = 0;
             using (var wire = new Pen(c.Karneval ? Color.FromArgb(200, 40, 30, 36) : Color.FromArgb(220, 25, 60, 35), 2f * S))
-            using (var socket = new SolidBrush(Color.FromArgb(255, 30, 70, 40)))
+            using (var sheen = new Pen(Color.FromArgb(120, 74, 106, 87), 0.65f * S))
             {
                 for (float x0 = -span * 0.3f; x0 < W; x0 += span)
                 {
@@ -2119,6 +2166,7 @@ namespace JuleHygge
                         pts[k] = new PointF(x0 + u * span, top + sag * (1 - (2 * u - 1) * (2 * u - 1)));
                     }
                     lg.DrawCurve(wire, pts);
+                    if (c.Christmas) lg.DrawCurve(sheen, pts);
 
                     for (int b = 0; b < perSpan; b++, idx++)
                     {
@@ -2133,7 +2181,10 @@ namespace JuleHygge
         }
 
         // One bulb hanging from (bx, by) on the wire, lit `br` (0.1 to 1): its glow, the socket, the bulb and its shine.
-        void DrawBulb(Graphics lg, float bx, float by, Color col, float br) { DrawBulbAt(lg, bx, by, col, br, S); }
+        void DrawBulb(Graphics lg, float bx, float by, Color col, float br)
+        {
+            if (!c.Christmas || !DrawPhotoBulb(lg, bx, by, col, br, S)) DrawBulbAt(lg, bx, by, col, br, S);
+        }
 
         // (static, with the scale given, so --lys-test can draw the string without a screen)
         static void DrawBulbAt(Graphics lg, float bx, float by, Color col, float br, float S)

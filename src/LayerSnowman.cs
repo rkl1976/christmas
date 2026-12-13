@@ -184,7 +184,8 @@ namespace JuleHygge
         {
             float ks = S * k.Size;
             float x = k.X * S, ground = BuildGround(x), gy = ground - k.Lift * S;
-            Mark(x - 18 * ks, gy - 56 * ks, 36 * ks, ground - gy + 60 * ks);
+            Mark(x - 36 * ks, gy - 64 * ks, 72 * ks, ground - gy + 72 * ks);
+            if (DrawKidSprite(k, x, gy, ks * 1.35f)) return;
             var clothes = KidClothes[k.Look];
             Color jacket = clothes[0], trousers = clothes[1], hat = clothes[2], pompom = clothes[3], mittens = clothes[4], scarf = clothes[5];
 

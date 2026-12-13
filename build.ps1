@@ -77,13 +77,14 @@ using System.Reflection;
 
 # The menu's languages (assets\sprog\README.md): every file there goes into the exe as a resource "sprog.xx.ini".
 $sprog = Get-ChildItem (Join-Path $PSScriptRoot 'assets\sprog\*.ini') | ForEach-Object { "/resource:$($_.FullName),sprog.$($_.Name)" }
+$sprites = Get-ChildItem (Join-Path $PSScriptRoot 'assets\sprites\*.png') | ForEach-Object { "/resource:$($_.FullName),sprites.$($_.Name)" }
 
 & $csc /nologo /codepage:65001 /target:winexe /optimize+ /unsafe /platform:anycpu /out:$out `
     /win32icon:$ico `
     "/resource:$(Join-Path $PSScriptRoot 'assets\lyd\gaes-flok.wav'),gaes-flok.wav" `
     "/resource:$(Join-Path $PSScriptRoot 'assets\lyd\hannerl-polka.wav'),hannerl-polka.wav" `
     "/resource:$(Join-Path $PSScriptRoot 'assets\lyd\hannerl-polka.takt'),hannerl-polka.takt" `
-    $sprog `
+    $sprog $sprites `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll `
     (Join-Path $PSScriptRoot 'src\*.cs') $versionFile
 if ($LASTEXITCODE -ne 0) { Write-Error "Build failed"; exit 1 }

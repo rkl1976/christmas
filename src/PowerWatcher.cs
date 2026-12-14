@@ -4,7 +4,7 @@ using System.Windows.Forms;
 
 namespace JuleHygge
 {
-    // Reports when the display turns off or on (GUID_CONSOLE_DISPLAY_STATE), so the overlay can stop
+    // Reports when the session's display turns off or on, so the overlay can stop
     // completely while nobody can see it. Uses a hidden window, because Windows delivers power-setting
     // notifications as window messages.
     sealed class PowerWatcher : NativeWindow, IDisposable
@@ -14,7 +14,7 @@ namespace JuleHygge
         [DllImport("user32.dll")]
         static extern bool UnregisterPowerSettingNotification(IntPtr handle);
 
-        static Guid GUID_CONSOLE_DISPLAY_STATE = new Guid("6FE69556-704A-47A0-8F24-C28D936FDA47");
+        static Guid GUID_SESSION_DISPLAY_STATUS = new Guid("2B84C20E-AD23-4DDF-93DB-05FFBD7EFCA5");
         const int WM_POWERBROADCAST = 0x0218, PBT_POWERSETTINGCHANGE = 0x8013, DEVICE_NOTIFY_WINDOW_HANDLE = 0;
 
         readonly Action<bool> onDisplayChanged;
@@ -24,7 +24,7 @@ namespace JuleHygge
         {
             this.onDisplayChanged = onDisplayChanged;
             CreateHandle(new CreateParams());
-            registration = RegisterPowerSettingNotification(Handle, ref GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+            registration = RegisterPowerSettingNotification(Handle, ref GUID_SESSION_DISPLAY_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
             if (registration == IntPtr.Zero) ErrorLog.Debug("RegisterPowerSettingNotification failed: " + Marshal.GetLastWin32Error());
         }
 
@@ -34,7 +34,7 @@ namespace JuleHygge
             {
                 // POWERBROADCAST_SETTING: GUID (16 bytes), DataLength (4), Data. Display state: 0 = off, 1 = on, 2 = dimmed.
                 var guid = (Guid)Marshal.PtrToStructure(m.LParam, typeof(Guid));
-                if (guid == GUID_CONSOLE_DISPLAY_STATE)
+                if (guid == GUID_SESSION_DISPLAY_STATUS)
                 {
                     int state = Marshal.ReadInt32(m.LParam, 20);
                     ErrorLog.Debug("display state " + state);

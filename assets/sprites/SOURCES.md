@@ -29,3 +29,9 @@ The four personalities have separate atlas rows, silhouettes, heights, and walki
 > Photorealistic isolated gift parachute canopy ONLY, transparent alpha. A small festive round parachute viewed level from the front and slightly below, horizontally symmetrical inflated low dome, soft scalloped hem, alternating deep red and ivory fabric gores, detailed stitched seams and convincing fabric tension, backlit softly. No cords, no object below, no background, no cast shadow or text. Whole canopy inside generous margins, 2:1 wide silhouette, readable at 45 pixels wide.
 
 > Photorealistic isolated traditional miniature Christmas light bulb sprite, true transparent alpha, one bulb vertically pointing DOWN with dark green socket and cut stem at TOP, clear gently amber-tinted teardrop glass, softly lit pale ivory filament visibly glowing inside, small believable highlights and refraction on glass. Close-up studio product photography, front view, one object aligned straight down, centered and fully visible. No wire, no glow outside the physical glass, no ground, no bokeh, no text. Designed to read at 18 pixels tall.
+
+## Windows snowplow fleet
+
+OpenAI ImageGen generated the transparent three-row atlas in `plow-fleet.png`. The top row depicts an orange Volvo FMX-style salt truck, the middle row a green farm tractor and the bottom row a red Kenworth-style dump truck. These are illustrative vehicles with approximate proportions. The app adds the readable badges, rotating hubs and flashing beacons at render time.
+
+For testing, set `JULE_PLOW_MODEL` to 0 (original), 1 (Volvo), 2 (tractor) or 3 (Kenworth) and run with `--sneplov=1`.

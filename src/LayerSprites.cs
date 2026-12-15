@@ -30,6 +30,7 @@ namespace JuleHygge
             public static readonly Bitmap GreenNisse = Load("nisse-green");
             public static readonly Bitmap OtherNisser = Load("nisse-ochre-and-navy");
             public static readonly Bitmap Plow = Load("plow");
+            public static readonly Bitmap Fleet = Load("plow-fleet");
             public static readonly Bitmap Gifts = Load("gifts");
             public static readonly Bitmap Parachute = Load("parachute");
             public static readonly Bitmap Bulb = Load("bulb");
@@ -203,8 +204,86 @@ namespace JuleHygge
             return true;
         }
 
+        // Atlas coordinates are in source pixels. The cutting edge stays at
+        // +72 on every model, including when the layer transform reflects it.
+        sealed class PlowPhoto
+        {
+            public readonly int Top, Ground, BeaconX, BeaconY, StackX, StackY, SaltX, SaltY;
+            public readonly float Scale, Left;
+            public readonly int[] Wheels;
+
+            public PlowPhoto(int top, int ground, float scale, int blade, int beaconX, int beaconY,
+                int stackX, int stackY, int saltX, int saltY, params int[] wheels)
+            {
+                Top = top; Ground = ground; Scale = scale; Left = 72 - blade * scale;
+                BeaconX = beaconX; BeaconY = beaconY;
+                StackX = stackX; StackY = stackY; SaltX = saltX; SaltY = saltY;
+                Wheels = wheels;
+            }
+        }
+
+        // Each wheel has a hub centre and a rolling radius. The tractor's
+        // larger rear wheels make fewer revolutions over the same distance.
+        static readonly PlowPhoto[] Fleet = {
+            null,
+            new PlowPhoto(0, 483, 0.245f, 990, 651,113, 518,143, 58,434,
+                202,422,61, 345,422,61, 648,423,60),
+            new PlowPhoto(512, 1014, 0.18f, 977, 492,568, 550,598, 65,958,
+                302,881,132, 651,922,92),
+            new PlowPhoto(1024, 1472, 0.255f, 993, 605,1102, 510,1094, 50,1421,
+                176,1404,68, 318,1404,68, 728,1405,67)
+        };
+
+        PlowPhoto CurrentPhoto
+        {
+            get { return c.Christmas && c.Plow.Model != 0 && ChristmasSprites.Fleet != null ? Fleet[c.Plow.Model] : null; }
+        }
+
+        void DrawFleetPlow(PlowPhoto photo)
+        {
+            Bitmap sheet = ChristmasSprites.Fleet;
+            float k = photo.Scale;
+            var body = new RectangleF(photo.Left, -photo.Ground*k, sheet.Width*k, sheet.Height*k);
+            g.DrawImage(sheet, new RectangleF(body.X, body.Y + photo.Top*k, body.Width, 512*k),
+                new RectangleF(0, photo.Top, sheet.Width, 512), GraphicsUnit.Pixel);
+            // Lettering must stay readable when the vehicle heads left.
+            if (c.Plow.Model != 2)
+            {
+                bool volvo = c.Plow.Model == 1;
+                var state = g.Save();
+                g.TranslateTransform(body.X + (volvo ? 733 : 775)*k, body.Y + (volvo ? 301 : 1253)*k);
+                g.ScaleTransform(plowDir*k, k);
+                float half = volvo ? 27 : 31;
+                using (var badge = new SolidBrush(Color.FromArgb(36, 36, 39)))
+                using (var font = new Font(FontFamily.GenericSansSerif, volvo ? 13 : 10, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    var plate = new RectangleF(-half, -8, 2*half, 16);
+                    g.FillRectangle(badge, plate);
+                    format.FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip;
+                    g.DrawString(volvo ? "VOLVO" : "KENWORTH", font, Brushes.White, plate, format);
+                }
+                g.Restore(state);
+            }
+            for (int i = 0; i < photo.Wheels.Length; i += 3)
+            {
+                float radius = photo.Wheels[i+2];
+                DrawPlowWheel(sheet, body, photo.Wheels[i]/(float)sheet.Width,
+                    photo.Wheels[i+1]/(float)sheet.Height, 0.83f*radius/sheet.Width, 10/(radius*k));
+            }
+            DrawPlowBeacon(body.X + photo.BeaconX*k, body.Y + photo.BeaconY*k);
+        }
+
         bool DrawPlowSprite(float load)
         {
+            PlowPhoto photo = CurrentPhoto;
+            if (photo != null)
+            {
+                DrawFleetPlow(photo);
+                DrawSnowBank(load);
+                DrawSnowAtBlade(load);
+                return true;
+            }
             Bitmap sprite = ChristmasSprites.Plow;
             if (sprite == null) return false;
             float bounce = (float)Math.Sin(c.Plow.Wheel * 2) * 0.9f;
@@ -215,7 +294,7 @@ namespace JuleHygge
             DrawSaltSpreader(body);
             DrawPlowWheel(sprite, body, 0.196f, 0.784f);
             DrawPlowWheel(sprite, body, 0.574f, 0.793f);
-            DrawPlowBeacon(body);
+            DrawPlowBeacon(body.X + body.Width * 0.535f, body.Y + body.Height * 0.097f);
             DrawSnowBank(load);
             DrawSnowAtBlade(load);
             return true;
@@ -235,11 +314,9 @@ namespace JuleHygge
                 g.DrawLine(sheen, x, y, x + spin, y + 0.5f);
         }
 
-        void DrawPlowBeacon(RectangleF body)
+        void DrawPlowBeacon(float x, float y)
         {
             double turn = c.Time * 13;
-            float x = body.X + body.Width * 0.535f;
-            float y = body.Y + body.Height * 0.097f;
             float sweep = (float)Math.Sin(turn), facing = (float)Math.Max(0, Math.Cos(turn));
             using (var halo = new GraphicsPath())
             {
@@ -296,18 +373,19 @@ namespace JuleHygge
             }
         }
 
-        void DrawPlowWheel(Bitmap sprite, RectangleF body, float horizontal, float vertical)
+        void DrawPlowWheel(Bitmap sprite, RectangleF body, float horizontal, float vertical,
+            float hub = 0.04f, float speed = 1)
         {
-            float radius = body.Width * 0.04f;
+            float radius = body.Width * hub;
             var wheel = g.Save();
             g.TranslateTransform(body.X + body.Width * horizontal, body.Y + body.Height * vertical);
-            g.RotateTransform(c.Plow.Wheel * 180f / (float)Math.PI);
+            g.RotateTransform(c.Plow.Wheel * speed * 180f / (float)Math.PI);
             var square = new RectangleF(-radius, -radius, 2 * radius, 2 * radius);
             using (var circle = new GraphicsPath())
             {
                 circle.AddEllipse(square);
                 g.SetClip(circle, CombineMode.Intersect);
-                float sourceRadius = sprite.Width * 0.04f;
+                float sourceRadius = sprite.Width * hub;
                 var source = new RectangleF(sprite.Width * horizontal - sourceRadius,
                     sprite.Height * vertical - sourceRadius, 2 * sourceRadius, 2 * sourceRadius);
                 g.DrawImage(sprite, square, source, GraphicsUnit.Pixel);

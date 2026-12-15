@@ -11,6 +11,7 @@ namespace JuleHygge
         public bool Snow = true, SnowGround = true, Santa = true, Nisser = true, Lights = true,
                     PauseFullscreen = true, Snowman = true, AllScreens = true, Plow = true, WindowSnow = true;
         public bool Sound = false, PlowSound = false;   // sound is always off by default
+        public bool MarketWallpaper;
         public int SnowLevel = 3;          // 0 = let, 1 = normal, 2 = snestorm, 3 = skiftende vejr (Weather), som er standard
         public int NisseCount = 3;         // pr. skærm
         public int PowerSave = 2;          // 0 = off, 1 = always on, 2 = only on battery
@@ -79,6 +80,7 @@ namespace JuleHygge
             s.Santa = B(d, "Santa", s.Santa);
             s.Nisser = B(d, "Nisser", s.Nisser);
             s.Lights = B(d, "Lights", s.Lights);
+            s.MarketWallpaper = B(d, "MarketWallpaper", s.MarketWallpaper);
             s.PauseFullscreen = B(d, "PauseFullscreen", s.PauseFullscreen);
             s.Snowman = B(d, "Snowman", s.Snowman);
             s.AllScreens = B(d, "AllScreens", s.AllScreens);
@@ -137,6 +139,7 @@ namespace JuleHygge
                 string tmp = FilePath + ".tmp";
                 File.WriteAllLines(tmp, new[] {
                     "Snow=" + B(Snow), "SnowGround=" + B(SnowGround), "Santa=" + B(Santa),
+                    "MarketWallpaper=" + B(MarketWallpaper),
                     "Nisser=" + B(Nisser), "Lights=" + B(Lights), "PauseFullscreen=" + B(PauseFullscreen),
                     "Snowman=" + B(Snowman), "AllScreens=" + B(AllScreens), "Plow=" + B(Plow), "WindowSnow=" + B(WindowSnow), "Sound=" + B(Sound), "PlowSound=" + B(PlowSound), "SoundLevel=" + SoundLevel, "LightStyle=" + LightStyle, "WindowLights=" + B(WindowLights),
                     "SnowLevel=" + SnowLevel, "NisseCount=" + NisseCount, "PowerSave=" + PowerSave, "FrameRate=" + FrameRate, "Theme=" + Theme, "Kite=" + B(Kite), "Folk=" + Folk, "Carnival=" + Carnival, "AutoUpdate=" + B(AutoUpdate), "LastVersion=" + LastVersion, "Language=" + Language,

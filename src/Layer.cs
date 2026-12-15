@@ -1351,7 +1351,7 @@ namespace JuleHygge
         float plowX { get { return c.Plow.GX - ScreenBounds.X; } }
         float plowDir { get { return c.Plow.Dir; } }
         float plowWheel { get { return c.Plow.Wheel; } }
-        bool PlowOnScreen { get { float m = 140 * S * PlowScale; return plowActive && plowX > -m && plowX < W + m; } }
+        bool PlowOnScreen { get { float m = (CurrentPhoto == null ? 140 : 190) * S * PlowScale; return plowActive && plowX > -m && plowX < W + m; } }
         float PlowPileHeight { get { return Math.Min(34f, 4f + (float)Math.Sqrt(c.Plow.Pushed / S) * 0.3f); } }
 
         // True while snow chunks or smoke from the plow are still flying on this screen (needs more frames).
@@ -1390,14 +1390,17 @@ namespace JuleHygge
                 float ph = PlowPileHeight;
                 if (c.Christmas)
                 {
+                    PlowPhoto spreader = CurrentPhoto;
+                    float saltX = spreader == null ? -94 : spreader.Left + spreader.SaltX * spreader.Scale;
+                    float saltY = spreader == null ? 7 : (spreader.Ground - spreader.SaltY) * spreader.Scale;
                     plowSaltAcc += dt * 30;
                     while (plowSaltAcc >= 1)
                     {
                         plowSaltAcc -= 1;
                         plowBits.Add(new PlowBit {
                             Salt = true,
-                            X = plowX - plowDir * (94 + 4 * Rnd()) * sc,
-                            Y = gy - 7 * sc,
+                            X = plowX + plowDir * (saltX - 4 * Rnd()) * sc,
+                            Y = gy - saltY * sc,
                             VX = -plowDir * (24 + 82 * Rnd()) * S,
                             VY = -(12 + 30 * Rnd()) * S,
                             Life = 2.4f, Max = 2.4f, Size = (0.65f + Rnd() * 0.65f) * S
@@ -1503,8 +1506,9 @@ namespace JuleHygge
                     plowSmokeTimer = 0.2f;
                     var b = new PlowBit();
                     b.Smoke = true;
-                    b.X = plowX - plowDir * 2 * sc;
-                    b.Y = gy - 76 * sc;
+                    PlowPhoto exhaust = CurrentPhoto;
+                    b.X = plowX + plowDir * (exhaust == null ? -2 : exhaust.Left + exhaust.StackX * exhaust.Scale) * sc;
+                    b.Y = gy - (exhaust == null ? 76 : (exhaust.Ground - exhaust.StackY) * exhaust.Scale) * sc;
                     b.VX = -plowDir * 25 * S;
                     b.VY = -30 * S;
                     b.Max = b.Life = 1.6f;
@@ -1581,7 +1585,8 @@ namespace JuleHygge
             float sc = S * PlowScale;
             float gy = groundY - HeapAt(plowX) + S;
             float ph = PlowPileHeight;
-            Mark(plowX - 130 * sc, gy - 100 * sc, 260 * sc, 106 * sc);
+            if (CurrentPhoto == null) Mark(plowX - 130 * sc, gy - 100 * sc, 260 * sc, 106 * sc);
+            else Mark(plowX - 190 * sc, gy - 132 * sc, 380 * sc, 148 * sc);
 
             var st = g.Save();
             g.TranslateTransform(plowX, gy);

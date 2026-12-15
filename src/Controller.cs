@@ -297,6 +297,42 @@ namespace JuleHygge
         // Each reason is tracked on its own, so e.g. the screen saver ending in front of the lock screen
         // does not wake the overlay.
         bool locked, suspended, displayOff, screenSaver;
+        ChristmasMarket marketWallpaper;
+        double nextMarketAttempt;
+
+        void CloseMarketWallpaper()
+        {
+            if (marketWallpaper == null) return;
+            marketWallpaper.Dispose();
+            marketWallpaper = null;
+        }
+
+        void UpdateMarketWallpaper()
+        {
+            if (!Cfg.MarketWallpaper || locked || suspended || displayOff || screenSaver || BossMode)
+            {
+                CloseMarketWallpaper();
+                nextMarketAttempt = 0;
+                return;
+            }
+            if (marketWallpaper != null && DesktopWallpaper.EnsureAttached(marketWallpaper)) return;
+            CloseMarketWallpaper();
+
+            double now = clock.Elapsed.TotalSeconds;
+            if (now < nextMarketAttempt) return;
+            nextMarketAttempt = now + 5;
+            var pending = new ChristmasMarket();
+            try
+            {
+                if (!DesktopWallpaper.Attach(pending)) return;
+                pending.ShowMarket();
+                marketWallpaper = pending;
+            }
+            finally
+            {
+                if (marketWallpaper != pending) pending.Dispose();
+            }
+        }
         PowerWatcher powerWatcher;
         Timer saverTimer;   // keeps polling for the screen saver while the main timer is stopped
 
@@ -315,6 +351,7 @@ namespace JuleHygge
             if (timer == null) return;   // a power notification can arrive while starting up
             // (boss mode stops everything the same way, see Shortcuts.cs)
             bool asleep = locked || suspended || displayOff || screenSaver || BossMode;
+            UpdateMarketWallpaper();
             if (asleep && timer.Enabled)
             {
                 FinishRuns();
@@ -428,7 +465,7 @@ namespace JuleHygge
             powerWatcher = new PowerWatcher(on => { displayOff = !on; UpdateAsleep(); });
             saverTimer = new Timer();
             saverTimer.Interval = 1000;
-            saverTimer.Tick += (s, e) => { try { CheckScreenSaver(); } catch (Exception ex) { ErrorLog.Write(ex); } };
+            saverTimer.Tick += (s, e) => { try { CheckScreenSaver(); UpdateMarketWallpaper(); } catch (Exception ex) { ErrorLog.Write(ex); } };
             saverTimer.Start();
 
             timer = new Timer();
@@ -466,7 +503,13 @@ namespace JuleHygge
 
         void OnDisplayChanged(object sender, EventArgs e)
         {
-            invoker.BeginInvoke(new Action(BuildLayers));
+            invoker.BeginInvoke(new Action(() =>
+            {
+                BuildLayers();
+                CloseMarketWallpaper();
+                nextMarketAttempt = 0;
+                UpdateMarketWallpaper();
+            }));
         }
 
         // ------------------------------------------------------------------ hovedløkke
@@ -559,6 +602,7 @@ namespace JuleHygge
         public sealed class PlowRun
         {
             public bool Active;
+            public int Model, NextModel = 1;
             public float GX, Dir = 1, NextDir = 1, Wheel, Pushed, Cooldown = 20;
             public float MinX, MaxX;
             public readonly HashSet<Layer> Members = new HashSet<Layer>();
@@ -611,13 +655,22 @@ namespace JuleHygge
                 Plow.MinX = Math.Min(Plow.MinX, l.ScreenBounds.Left);
                 Plow.MaxX = Math.Max(Plow.MaxX, l.ScreenBounds.Right);
             }
+            if (Christmas)
+            {
+                Plow.Model = Plow.NextModel;
+                Plow.NextModel = (Plow.Model + 1) % 4;
+                int testModel;
+                if (int.TryParse(Environment.GetEnvironmentVariable("JULE_PLOW_MODEL"), out testModel)
+                    && testModel >= 0 && testModel < 4) Plow.Model = testModel;
+            }
+            else Plow.Model = 0;
             Plow.Dir = Plow.NextDir;
             Plow.NextDir = -Plow.NextDir;
             float sc = start.S * PlowScale;
             Plow.GX = Plow.Dir > 0 ? Plow.MinX - 110 * sc : Plow.MaxX + 110 * sc;
             Plow.Pushed = 0;
             Plow.Active = true;
-            ErrorLog.Debug("plow start dir=" + Plow.Dir + " from " + Plow.MinX + " to " + Plow.MaxX + " screens=" + row.Count);
+            ErrorLog.Debug("plow start dir=" + Plow.Dir + " model=" + Plow.Model + " from " + Plow.MinX + " to " + Plow.MaxX + " screens=" + row.Count);
         }
 
         void UpdatePlow(float dt)
@@ -1387,6 +1440,15 @@ namespace JuleHygge
             }
             menu.Items.Add(themes);
 
+            var market = new ToolStripMenuItem("Julemarked som baggrund");
+            market.Click += (s, e) =>
+            {
+                Cfg.MarketWallpaper = !Cfg.MarketWallpaper;
+                Cfg.Save();
+                UpdateMarketWallpaper();
+            };
+            menu.Items.Add(market);
+
             // boss mode: hides everything until it is chosen again (also a hotkey, see Shortcuts.cs)
             var pause = new ToolStripMenuItem("Pause (skjul alt)");
             pause.Click += (s, e) => ToggleBoss();
@@ -1407,6 +1469,7 @@ namespace JuleHygge
             {
                 ApplyTheme();
                 for (int i = 0; i < themes.DropDownItems.Count; i++) ((ToolStripMenuItem)themes.DropDownItems[i]).Checked = i == Cfg.Theme;
+                market.Checked = Cfg.MarketWallpaper;
                 pause.Checked = BossMode;
                 // the keys that work are shown beside what they do
                 pause.ShortcutKeyDisplayString = ShownHotkey(Hotkeys.Boss);
@@ -1476,6 +1539,7 @@ namespace JuleHygge
 
         void Exit()
         {
+            CloseMarketWallpaper();
             timer.Stop();
             audio.StopAll();
             SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;

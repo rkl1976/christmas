@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version (x.y.z); empty = the newest release tag. The Store needs a higher version for each update.
+        description: Optional Store version override (x.y.z). Bump the default below before each submission.
         type: string
         required: false
 
@@ -29,17 +29,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0   # all tags
 
       - name: Version
         id: ver
         shell: pwsh
         env:
-          VERSION: ${{ inputs.version }}
+          # Store submissions have their own release cycle, independent of GitHub tags.
+          VERSION: ${{ inputs.version || '1.13.0' }}
         run: |
           $v = $env:VERSION
-          if (-not $v) { $v = (git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | Select-Object -First 1) -replace '^v', '' }
           if ($v -notmatch '^\d+\.\d+\.\d+$') { Write-Error "Version '$v' is not like 1.2.3"; exit 1 }
           "version=$v" >> $env:GITHUB_OUTPUT
 
@@ -57,6 +55,25 @@ jobs:
           else { Write-Host '::warning::No STORE_IDENTITY_NAME variable: the package has a test identity the Store will refuse.' }
           .\store\make-msix.ps1 @a
           if (-not (Test-Path "obj\store\JuleHygge-$($a.Version).msix")) { Write-Error 'No package was built'; exit 1 }
+
+      - name: Verify the packaged Store identity and version
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          ID_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          ID_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+        run: |
+          $package = [IO.Compression.ZipFile]::OpenRead("obj/store/JuleHygge-$env:VERSION.msix")
+          try {
+            $manifest = [xml]::new()
+            $manifest.Load($package.GetEntry('AppxManifest.xml').Open())
+            $identity = $manifest.Package.Identity
+            if ($identity.Version -ne "$env:VERSION.0") { throw "Unexpected MSIX version $($identity.Version)" }
+            if ($identity.Name -ne $env:ID_NAME -or $identity.Publisher -ne $env:ID_PUBLISHER) {
+              throw 'MSIX identity does not match the Store configuration.'
+            }
+            Write-Host "Verified $($identity.Name) $($identity.Version)"
+          } finally { $package.Dispose() }
 
       - name: Keep as workflow artifact
         uses: actions/upload-artifact@v7

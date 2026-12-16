@@ -11,7 +11,9 @@ namespace JuleHygge
         public bool Snow = true, SnowGround = true, Santa = true, Nisser = true, Lights = true,
                     PauseFullscreen = true, Snowman = true, AllScreens = true, Plow = true, WindowSnow = true;
         public bool Sound = false, PlowSound = false;   // sound is always off by default
-        public bool MarketWallpaper;
+        public bool MarketWallpaper = false;
+        public bool RepeatNews;
+        public int PlowModel = -1; // -1 rotates, 0 original, 1 Volvo, 2 tractor, 3 Kenworth
         public int SnowLevel = 3;          // 0 = let, 1 = normal, 2 = snestorm, 3 = skiftende vejr (Weather), som er standard
         public int NisseCount = 3;         // pr. skærm
         public int PowerSave = 2;          // 0 = off, 1 = always on, 2 = only on battery
@@ -47,6 +49,20 @@ namespace JuleHygge
                 if (!string.IsNullOrEmpty(over)) return Path.GetFullPath(over);
                 return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "JuleHygge", "settings.ini");
             }
+        }
+
+        // A fresh install records its version silently. Re-enable the default
+        // checkbox on every upgrade, even if the previous notes were repeated.
+        public bool RecordVersion(Version current)
+        {
+            string now = Updater.Display(current);
+            if (LastVersion == now) return RepeatNews;
+            Version previous;
+            bool upgraded = Version.TryParse(LastVersion, out previous) && current > previous;
+            LastVersion = now;
+            RepeatNews = false;
+            Save();
+            return upgraded;
         }
 
         public static Settings Load()
@@ -85,6 +101,9 @@ namespace JuleHygge
             s.Snowman = B(d, "Snowman", s.Snowman);
             s.AllScreens = B(d, "AllScreens", s.AllScreens);
             s.Plow = B(d, "Plow", s.Plow);
+            s.PlowModel = I(d, "PlowModel", -1);
+            if (s.PlowModel < -1 || s.PlowModel > 3) s.PlowModel = -1;
+            s.RepeatNews = B(d, "RepeatNews", false);
             s.WindowSnow = B(d, "WindowSnow", s.WindowSnow);
             s.Sound = B(d, "Sound", s.Sound);
             s.PlowSound = B(d, "PlowSound", s.PlowSound);
@@ -139,7 +158,7 @@ namespace JuleHygge
                 string tmp = FilePath + ".tmp";
                 File.WriteAllLines(tmp, new[] {
                     "Snow=" + B(Snow), "SnowGround=" + B(SnowGround), "Santa=" + B(Santa),
-                    "MarketWallpaper=" + B(MarketWallpaper),
+                    "MarketWallpaper=" + B(MarketWallpaper), "PlowModel=" + PlowModel, "RepeatNews=" + B(RepeatNews),
                     "Nisser=" + B(Nisser), "Lights=" + B(Lights), "PauseFullscreen=" + B(PauseFullscreen),
                     "Snowman=" + B(Snowman), "AllScreens=" + B(AllScreens), "Plow=" + B(Plow), "WindowSnow=" + B(WindowSnow), "Sound=" + B(Sound), "PlowSound=" + B(PlowSound), "SoundLevel=" + SoundLevel, "LightStyle=" + LightStyle, "WindowLights=" + B(WindowLights),
                     "SnowLevel=" + SnowLevel, "NisseCount=" + NisseCount, "PowerSave=" + PowerSave, "FrameRate=" + FrameRate, "Theme=" + Theme, "Kite=" + B(Kite), "Folk=" + Folk, "Carnival=" + Carnival, "AutoUpdate=" + B(AutoUpdate), "LastVersion=" + LastVersion, "Language=" + Language,

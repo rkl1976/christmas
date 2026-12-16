@@ -657,8 +657,12 @@ namespace JuleHygge
             }
             if (Christmas)
             {
-                Plow.Model = Plow.NextModel;
-                Plow.NextModel = (Plow.Model + 1) % 4;
+                Plow.Model = Cfg.PlowModel;
+                if (Plow.Model == -1)
+                {
+                    Plow.Model = Plow.NextModel;
+                    Plow.NextModel = (Plow.Model + 1) % 4;
+                }
                 int testModel;
                 if (int.TryParse(Environment.GetEnvironmentVariable("JULE_PLOW_MODEL"), out testModel)
                     && testModel >= 0 && testModel < 4) Plow.Model = testModel;
@@ -1448,6 +1452,9 @@ namespace JuleHygge
                 UpdateMarketWallpaper();
             };
             menu.Items.Add(market);
+            var news = new ToolStripMenuItem("Nyheder");
+            news.Click += (s, e) => ShowNews();
+            menu.Items.Add(news);
 
             // boss mode: hides everything until it is chosen again (also a hotkey, see Shortcuts.cs)
             var pause = new ToolStripMenuItem("Pause (skjul alt)");
@@ -1592,17 +1599,8 @@ namespace JuleHygge
         void StartUpdater()
         {
             if (!Updater.IsReleaseBuild) return;
-            string now = Updater.Display(Updater.Current);
-            if (Cfg.LastVersion != now)
-            {
-                if (Cfg.LastVersion != "")
-                {
-                    balloonOpensCalendar = false;
-                    tray.ShowBalloonTip(6000, "Jule-hygge er opdateret", "Du kører nu version " + now + ".", ToolTipIcon.None);
-                }
-                Cfg.LastVersion = now;
-                Cfg.Save();
-            }
+            bool showNews = Cfg.RecordVersion(Updater.Current);
+            if (showNews) ShowNews();
             if (!Updater.SelfUpdates) return;
             updateTimer = new Timer();
             updateTimer.Interval = 60 * 1000;

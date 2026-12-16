@@ -474,6 +474,9 @@ namespace JuleHygge
                 Page(2, "Hvem der kommer forbi, og hvor mange.");
                 Toggle(Themed("Julemanden", "Trækgæs", "Monarksommerfugle"), () => Cfg.Santa, v => Cfg.Santa = v);
                 Toggle(Themed("Sneplov rydder proceslinjen", "Løvsuger rydder proceslinjen", "Æselkærre samler kronbladene"), () => Cfg.Plow, v => Cfg.Plow = v);
+                Dropdown(new Wording { Text = () => Lang.T("Sneplovsmodel"), Shown = () => c.Christmas },
+                    Each("Skiftende", "Oprindelig sneplov", "Volvo", "Traktor", "Kenworth"),
+                    new[] { -1, 0, 1, 2, 3 }, () => Cfg.PlowModel, v => Cfg.PlowModel = v);
                 Toggle(new Wording { Text = c.SnowmanText, Shown = () => true }, () => Cfg.Snowman, v => Cfg.Snowman = v);
                 // (the kite only exists in autumn)
                 Toggle(new Wording { Text = () => Lang.T("Drage"), Shown = () => c.Autumn }, () => Cfg.Kite, v => Cfg.Kite = v);

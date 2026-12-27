@@ -22,6 +22,7 @@ pub struct Settings {
     pub snowman: bool,
     pub all_screens: bool,
     pub plow: bool,
+    pub skiers: bool,
     pub window_snow: bool,
     /// Sound is always off by default.
     pub sound: bool,
@@ -39,6 +40,7 @@ pub struct Settings {
     /// 0 = jul, 1 = efterår, 2 = de dødes dag, 3 = halloween, 4 = nytår, 5 = karneval (as in the macOS and Windows
     /// versions). Key `Theme`.
     pub theme: i32,
+    pub season: i32,
     /// Autumn's kite over the primary screen. Key `Kite`.
     pub kite: bool,
     /// Who the walkers are: 0 = automatic by language and region, else 1 nisser, 2 alfer, 3 Wichtel, 4 kabouters,
@@ -76,6 +78,7 @@ impl Default for Settings {
             snowman: true,
             all_screens: true,
             plow: true,
+            skiers: true,
             window_snow: true,
             sound: false,
             plow_sound: false,
@@ -85,6 +88,7 @@ impl Default for Settings {
             sound_level: 1,
             frame_rate: 20,
             theme: 0,
+            season: 0,
             kite: true,
             folk: 0,
             carnival: 0,
@@ -116,6 +120,29 @@ pub fn file_path() -> PathBuf {
 }
 
 impl Settings {
+    // Keep a manual choice until the next seasonal boundary.
+    pub fn check_season(&mut self) -> bool {
+        self.apply_season(crate::clock::today(), crate::clock::seconds_of_day())
+    }
+
+    fn apply_season(&mut self, day: NaiveDate, seconds: f64) -> bool {
+        use chrono::Datelike;
+        let year = day.year() * 100;
+        let season = match day.month() {
+            12 if day.day() >= 27 => year + 4,
+            12 => year,
+            1 if day.day() == 1 && seconds < 3600.0 => year - 100 + 4,
+            1 | 2 => year + 6,
+            _ => 0,
+        };
+        if self.season == season { return false; }
+        self.season = season;
+        if season != 0 && matches!(self.theme, 0 | 4 | 6) {
+            self.theme = season % 100;
+        }
+        true
+    }
+
     pub fn load() -> Self {
         let path = file_path();
         match std::fs::read_to_string(&path) {
@@ -155,13 +182,15 @@ impl Settings {
             snowman: b("Snowman", def.snowman),
             all_screens: b("AllScreens", def.all_screens),
             plow: b("Plow", def.plow),
+            skiers: b("Skiers", def.skiers),
             window_snow: b("WindowSnow", def.window_snow),
             sound: b("Sound", def.sound),
             plow_sound: b("PlowSound", def.plow_sound),
             sound_level: i("SoundLevel", def.sound_level).clamp(0, 2),
             frame_rate,
             // (a theme this version does not have shows as Christmas)
-            theme: Some(i("Theme", def.theme)).filter(|t| (0..=5).contains(t)).unwrap_or(0),
+            season: i("Season", 0),
+            theme: Some(i("Theme", def.theme)).filter(|t| (0..=6).contains(t)).unwrap_or(0),
             kite: b("Kite", def.kite),
             folk: i("Folk", def.folk).clamp(0, 5),
             carnival: i("Carnival", def.carnival).clamp(0, 2),
@@ -200,6 +229,7 @@ impl Settings {
             format!("Snowman={}", b(self.snowman)),
             format!("AllScreens={}", b(self.all_screens)),
             format!("Plow={}", b(self.plow)),
+            format!("Skiers={}", b(self.skiers)),
             format!("WindowSnow={}", b(self.window_snow)),
             format!("Sound={}", b(self.sound)),
             format!("PlowSound={}", b(self.plow_sound)),
@@ -209,6 +239,7 @@ impl Settings {
             format!("PowerSave={}", self.power_save),
             format!("FrameRate={}", self.frame_rate),
             format!("Theme={}", self.theme),
+            format!("Season={}", self.season),
             format!("Kite={}", b(self.kite)),
             format!("Folk={}", self.folk),
             format!("Carnival={}", self.carnival),
@@ -238,6 +269,7 @@ impl Settings {
         self.snowman = m.snowman;
         self.santa = m.santa;
         self.plow = m.plow;
+        self.skiers = m.skiers;
         self.sound = m.sound;
         self.plow_sound = m.plow_sound;
         self.sound_level = m.sound_level;
@@ -284,6 +316,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn winter_boundaries_and_manual_choices_survive_restarts() {
+        let date = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let mut cfg = Settings::default();
+        cfg.apply_season(date(2026, 12, 26), 86399.0);
+        assert_eq!(cfg.theme, 0);
+        cfg.apply_season(date(2026, 12, 27), 0.0);
+        assert_eq!(cfg.theme, 4);
+        cfg.apply_season(date(2027, 1, 1), 3599.0);
+        assert_eq!(cfg.theme, 4);
+        cfg.apply_season(date(2027, 1, 1), 3600.0);
+        assert_eq!(cfg.theme, 6);
+        cfg.theme = 0;
+        let mut cfg = Settings::parse(&cfg.to_ini());
+        assert!(!cfg.apply_season(date(2027, 1, 2), 0.0));
+        assert_eq!(cfg.theme, 0);
+        cfg.theme = 3;
+        cfg.apply_season(date(2027, 12, 27), 0.0);
+        assert_eq!(cfg.theme, 3);
+    }
+
+    #[test]
     fn empty_file_gives_defaults() {
         assert_eq!(Settings::parse(""), Settings::default());
     }
@@ -294,6 +347,7 @@ mod tests {
             snow_level: 2,
             frame_rate: 30,
             theme: 1,
+            skiers: false,
             kite: false,
             folk: 2,
             carnival: 2,
@@ -333,7 +387,7 @@ mod tests {
     fn a_theme_this_version_does_not_have_shows_as_christmas() {
         assert_eq!(Settings::parse("Theme=5\nCarnival=2\n").theme, 5);
         assert_eq!(Settings::parse("Theme=5\nCarnival=7\n").carnival, 2);
-        assert_eq!(Settings::parse("Theme=6\n").theme, 0);
+        assert_eq!(Settings::parse("Theme=7\n").theme, 0);
         assert_eq!(Settings::parse("Theme=-1\n").theme, 0);
     }
 }

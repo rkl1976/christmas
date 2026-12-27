@@ -46,7 +46,7 @@ namespace JuleHygge
         }
 
         // The themes' names, by Settings.Theme (their Danish texts are the keys to the language files).
-        internal static readonly string[] ThemeNames = { "Jul", "Efterår", "De dødes dag", "Halloween", "Nytår", "Karneval" };
+        internal static readonly string[] ThemeNames = { "Jul", "Efterår", "De dødes dag", "Halloween", "Nytår", "Karneval", "Vinter" };
 
         // The text of something that follows the theme, in the user's language, from its Christmas text: the
         // autumn text, the text on De dødes dag, the text for each folk that is not called nisser (by the folk's
@@ -67,6 +67,7 @@ namespace JuleHygge
         // dag: not there, nor on Halloween or at carnival; and what New Year does not have).
         internal bool ThemeShows(string jul, string efteraar, string muertos)
         {
+            if (Winter && (jul.StartsWith("Jule") || jul.Contains("julemand") || jul.Contains("nisser") || jul.StartsWith("Nisser"))) return false;
             return Autumn ? efteraar != null : (Muertos || Halloween || Karneval) ? muertos != null : Nytaar ? !NytaarHidden.Contains(jul) : true;
         }
 
@@ -473,6 +474,7 @@ namespace JuleHygge
             {
                 Page(2, "Hvem der kommer forbi, og hvor mange.");
                 Toggle(Themed("Julemanden", "Trækgæs", "Monarksommerfugle"), () => Cfg.Santa, v => Cfg.Santa = v);
+                Toggle(new Wording { Text = () => Lang.T("Langrendsløbere"), Shown = () => c.Winter }, () => Cfg.Skiers, v => Cfg.Skiers = v);
                 Toggle(Themed("Sneplov rydder proceslinjen", "Løvsuger rydder proceslinjen", "Æselkærre samler kronbladene"), () => Cfg.Plow, v => Cfg.Plow = v);
                 Dropdown(new Wording { Text = () => Lang.T("Sneplovsmodel"), Shown = () => c.Christmas },
                     Each("Skiftende", "Oprindelig sneplov", "Volvo", "Traktor", "Kenworth"),
@@ -503,10 +505,10 @@ namespace JuleHygge
                 Page(4, "Hvor det vises, og hvor meget strøm det må bruge.");
                 Toggle(Themed("Julelys", "Løvranke med lygter", "Papel picado"), () => Cfg.Lights, v => Cfg.Lights = v);
                 // which lights the Christmas theme hangs up (LayerLights.cs): the other themes have garlands of their own
-                Dropdown(new Wording { Text = () => Lang.T("Julelysets stil"), Shown = () => c.Christmas && Cfg.Lights },
+                Dropdown(new Wording { Text = () => Lang.T("Julelysets stil"), Shown = () => c.Christmas && !c.Winter && Cfg.Lights },
                     Each(Layer.LightStyleNames), new[] { 0, 1, 2, 3, 4, 5, 6 }, () => Cfg.LightStyle, v => Cfg.LightStyle = v);
                 // (an experiment: cluster lights round the windows on the desktop, LayerWindowLights.cs)
-                Toggle(new Wording { Text = () => Lang.T("Lys om vinduerne"), Shown = () => c.Christmas && Cfg.Lights }, () => Cfg.WindowLights, v => Cfg.WindowLights = v,
+                Toggle(new Wording { Text = () => Lang.T("Lys om vinduerne"), Shown = () => c.Christmas && !c.Winter && Cfg.Lights }, () => Cfg.WindowLights, v => Cfg.WindowLights = v,
                     "Varme klyngelys rundt om kanten af de vinduer, der står på skrivebordet.");
                 Toggle(Plain("Vis på alle skærme"), () => Cfg.AllScreens, v => { Cfg.AllScreens = v; c.BuildLayers(); });
                 Toggle(Plain("Pause ved fuldskærm (spil/film)"), () => Cfg.PauseFullscreen, v => Cfg.PauseFullscreen = v,

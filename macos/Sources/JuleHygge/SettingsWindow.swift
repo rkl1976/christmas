@@ -49,6 +49,7 @@ extension Controller {
     /// tables (by the Christmas text). nil when the theme that is on does not have the thing at all. The menu and
     /// the settings window both ask here.
     func themeText(_ jul: String, _ efteraar: String?, _ muertos: String?, folk f: [Folk: String] = [:]) -> String? {
+        if winter && (jul.hasPrefix("Jule") || jul.contains("julemand") || jul.contains("nisser") || jul.hasPrefix("Nisser")) { return nil }
         switch theme {
         case .karneval:
             if muertos == nil || Self.karnevalHidden.contains(jul) { return nil }
@@ -317,6 +318,7 @@ final class SettingsWindow: NSWindow, NSWindowDelegate {
     private func charactersPage() {
         newPage(2, "Hvem der kommer forbi, og hvor mange.")
         toggle(themed("Julemanden", "Trækgæs", "Monarksommerfugle"), { cfg.santa }, { cfg.santa = $0 })
+        toggle(Wording(text: { L("Langrendsløbere") }, shown: { [unowned self] in c.winter }), { cfg.skiers }, { cfg.skiers = $0 })
         toggle(themed("Sneplov rydder sneen", "Løvsuger rydder bladene", "Æselkærre samler kronbladene"), { cfg.plow }, { cfg.plow = $0 })
         toggle(Wording(text: { [unowned self] in c.snowmanText }, shown: { true }), { cfg.snowman }, { cfg.snowman = $0 })
         // (the kite only exists in autumn)
@@ -365,11 +367,11 @@ final class SettingsWindow: NSWindow, NSWindowDelegate {
         newPage(5, "Hvor det vises, og hvor meget strøm det må bruge.")
         toggle(themed("Julelys", "Løvranke med lygter", "Papel picado"), { cfg.lights }, { cfg.lights = $0 })
         // which lights the Christmas theme hangs up (LightStyles.swift): the other themes have garlands of their own
-        dropdown(Wording(text: { L("Julelysets stil") }, shown: { [unowned self] in c.theme == .jul && cfg.lights }),
+        dropdown(Wording(text: { L("Julelysets stil") }, shown: { [unowned self] in !c.winter && c.theme == .jul && cfg.lights }),
                  { LightStyles.names.map { L($0) } }, Array(0..<LightStyles.count), { cfg.lightStyle },
                  { [unowned self] in cfg.lightStyle = $0; c.buildOverlays() })
         // cluster lights round the windows on the desktop (WindowLights.swift)
-        toggle(Wording(text: { L("Lys om vinduerne") }, shown: { [unowned self] in c.theme == .jul && cfg.lights }), { cfg.windowLights }, { cfg.windowLights = $0 },
+        toggle(Wording(text: { L("Lys om vinduerne") }, shown: { [unowned self] in !c.winter && c.theme == .jul && cfg.lights }), { cfg.windowLights }, { cfg.windowLights = $0 },
                help: "Varme klyngelys rundt om kanten af de vinduer, der står på skrivebordet.")
         toggle(plain("Vis på alle skærme"), { cfg.allScreens }, { [unowned self] in cfg.allScreens = $0; c.buildOverlays() })
         toggle(plain("Pause ved fuldskærm (spil/film)"), { cfg.pauseFullscreen }, { cfg.pauseFullscreen = $0 },

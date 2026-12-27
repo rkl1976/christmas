@@ -23,6 +23,7 @@ pub(super) struct GroundImage {
     heap: Vec<f32>,
     ground_y: f32,
     snowman: Option<(i32, i32, i32)>,
+    caption: String,
     /// Where they were drawn, in screen coordinates (cleared on the next redraw).
     pile_rect: Option<Rect>,
     snowman_rect: Option<Rect>,
@@ -37,6 +38,7 @@ impl GroundImage {
             heap: Vec::new(),
             ground_y: -1.0,
             snowman: None,
+            caption: String::new(),
             pile_rect: None,
             snowman_rect: None,
             timer: 0.0,
@@ -95,6 +97,7 @@ impl Layer {
         let drawn_max = gi.heap.iter().cloned().fold(0.0f32, f32::max);
         let changed = !shown
             || gi.ground_y != g
+            || gi.caption != st.clock_caption
             || gi.snowman != snowman_key
             || (drawn_max >= 0.5) != (max >= 0.5)
             || gi.heap.iter().zip(&self.heap).any(|(a, b)| (a - b).abs() >= 0.5);
@@ -102,6 +105,7 @@ impl Layer {
             return;
         }
         gi.timer = 0.25;
+        if gi.caption != st.clock_caption { gi.caption = st.clock_caption.to_owned(); }
 
         // what to redraw: where the pile and the snowman were, and where they are now
         let pile_rect = (max >= 0.5).then(|| {
@@ -111,7 +115,8 @@ impl Layer {
             Rect::new(0, top, w, (g + 4.0 * s).ceil() as i32 + 3 - top)
         });
         let snowman_rect = snowman.map(|(_, x, y)| {
-            let (bx, by, bw, bh) = snowman::bounds(x, y, s);
+            let (bx, by, bw, bh) = if st.nytaar { (x - 123.0 * s, y - 135.0 * s, 246.0 * s, 142.0 * s) }
+                else { snowman::bounds(x, y, s) };
             Rect::new(bx.floor() as i32 - 2, by.floor() as i32 - 2, bw.ceil() as i32 + 5, bh.ceil() as i32 + 5)
         });
         let join = |a: Option<Rect>, b: Option<Rect>| match (a, b) {
@@ -162,6 +167,9 @@ impl Layer {
                 snowman::Built::Scarecrow
             };
             snowman::draw(cr, x as f64, y as f64, s as f64, stage, what);
+            if st.nytaar && !st.clock_caption.is_empty() {
+                super::nytaar::clock_sign(cr, x.into(), y.into(), s.into(), st.clock_caption);
+            }
         }
         if max >= 0.5 {
             draw_pile(cr, &self.heap, g as f64, w as f64, s as f64, st.pile_fill());

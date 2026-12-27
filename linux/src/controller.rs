@@ -151,6 +151,7 @@ impl Controller {
     pub fn new(opts: Options) -> Res<Controller> {
         let display = Display::open()?;
         let mut cfg = Settings::load();
+        if cfg.check_season() { cfg.save(); }
         crate::lang::select(&cfg.language);
         if cfg.first_run.is_none() {
             // the snowman is built over 12 days from the first start
@@ -233,7 +234,7 @@ impl Controller {
         c.figures.nytaar = c.cfg.theme == 4;
         c.figures.karneval = c.cfg.theme == 5;
         c.figures.rhein = c.rhein();
-        if opts.santa {
+        if opts.santa && c.cfg.theme != 6 {
             let screens = c.screen_infos();
             c.figures.launch_santa(&screens);
         }
@@ -308,6 +309,7 @@ impl Controller {
         let rects: Vec<Rect> = self.screens.iter().map(|s| s.layer.rect).collect();
         for (i, s) in self.screens.iter_mut().enumerate() {
             s.layer.index = i;
+            s.layer.set_ski_row(&rects, i);
             s.layer.neighbor_left = crate::figures::neighbor(&rects, i, -1.0).is_some();
             s.layer.neighbor_right = crate::figures::neighbor(&rects, i, 1.0).is_some();
         }
@@ -451,7 +453,7 @@ impl Controller {
         let stage = if self.grows_by_hour() { self.ofrenda_stage() } else { self.snowman_stage };
         // (at New Year the line counts down to midnight)
         let countdown =
-            if self.cfg.theme == 4 { self.new_year.countdown.clone() } else { countdown_text(self.last_day) };
+            if self.cfg.theme == 6 { crate::lang::tr("Vinter") } else if self.cfg.theme == 4 { self.new_year.countdown.clone() } else { countdown_text(self.last_day) };
         let cfg = self.cfg.clone();
         let autostart = crate::autostart::enabled();
         let _ = t.update(move |tray: &mut crate::tray::AppTray| {
@@ -469,6 +471,7 @@ impl Controller {
             TrayMsg::Calendar => self.show_calendar(),
             // (in autumn the geese fly in his place)
             TrayMsg::Santa => {
+                if self.cfg.theme == 6 { return; }
                 let screens = self.screen_infos();
                 self.figures.autumn = self.cfg.theme == 1;
                 self.figures.muertos = self.cfg.theme == 2;
@@ -627,11 +630,11 @@ impl Controller {
         crate::log::debug(&format!("effect {effect}"));
         let screens = self.screen_infos();
         match effect {
-            1 => self.figures.launch_santa(&screens),
+            1 if self.cfg.theme != 6 => self.figures.launch_santa(&screens),
             2 => self.storm_until = self.time + 25.0,
             3 => self.elf_party(),
             4 => self.figures.star_shower(&screens),
-            5 => {
+            5 if self.cfg.theme != 6 => {
                 self.figures.launch_santa(&screens);
                 self.figures.star_shower(&screens);
                 self.elf_party();
@@ -1105,7 +1108,7 @@ impl Controller {
             self.figures.nytaar = nytaar;
             self.figures.karneval = karneval;
             self.figures.rhein = self.rhein();
-            self.figures.update(dt, self.time, &screens, self.cfg.santa, self.cfg.plow);
+            self.figures.update(dt, self.time, &screens, self.cfg.santa && self.cfg.theme != 6, self.cfg.plow);
             // In the Christmas theme children build the snowman; autumn's haystack grows by the day.
             let children = self.cfg.snowman && !autumn && !muertos && !halloween && !nytaar && !karneval;
             let (clock, clock_key) = if nytaar { self.new_year.hands(self.time) } else { ((0.0, 0.0, None), 0) };
@@ -1138,8 +1141,9 @@ impl Controller {
                 fullscreen: self.fullscreen,
                 pause_fullscreen: self.cfg.pause_fullscreen,
                 power_save: self.power_save,
-                lights: self.cfg.lights,
-                elves: self.cfg.elves,
+                skiers: self.cfg.theme == 6 && self.cfg.skiers,
+                lights: self.cfg.lights && self.cfg.theme != 6,
+                elves: self.cfg.elves && self.cfg.theme != 6,
                 elf_count: self.cfg.elf_count,
                 snowman_stage: if !self.cfg.snowman {
                     0
@@ -1170,6 +1174,7 @@ impl Controller {
                 embers: &self.figures.embers,
                 clock,
                 clock_key,
+                clock_caption: if nytaar { &self.new_year.caption } else { "" },
                 gather,
                 carnival: if karneval { folk::carnival_chosen(self.cfg.carnival) } else { 0 },
                 beat_count: self.beat_count,
@@ -1246,6 +1251,11 @@ impl Controller {
         self.day_timer -= dt;
         if self.day_timer <= 0.0 {
             self.day_timer = 30.0;
+            let mut next = self.cfg.clone();
+            if next.check_season() {
+                self.cfg.season = next.season;
+                self.handle_tray(TrayMsg::Settings(Box::new(next)));
+            }
             if crate::clock::today() != self.last_day {
                 self.update_daily(false);
             }

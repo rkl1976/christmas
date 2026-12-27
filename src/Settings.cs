@@ -9,7 +9,7 @@ namespace JuleHygge
     class Settings
     {
         public bool Snow = true, SnowGround = true, Santa = true, Nisser = true, Lights = true,
-                    PauseFullscreen = true, Snowman = true, AllScreens = true, Plow = true, WindowSnow = true;
+                    PauseFullscreen = true, Snowman = true, AllScreens = true, Plow = true, Skiers = true, WindowSnow = true;
         public bool Sound = false, PlowSound = false;   // sound is always off by default
         public bool MarketWallpaper = false;
         public bool RepeatNews;
@@ -25,6 +25,7 @@ namespace JuleHygge
         // An experiment: cluster lights round the edges of the windows on the desktop, as on a Danish house (LayerWindowLights.cs).
         public bool WindowLights = false;
         public int FrameRate = 20;         // frames/s while the scene is calm: 12, 20, 30 or 60 (same default as macOS)
+        public int Season;
         public int Theme = 0;              // 0 = jul, 1 = efterår, 2 = de dødes dag, 3 = halloween, 4 = nytår, 5 = karneval (as macOS; see Controller.Autumn, Muertos, Halloween, Nytaar and Karneval)
         public double OfrendaSeconds = 0;  // how long the ofrenda (De dødes dag) has been built on: a step for every hour the app runs
         public bool Kite = true;           // autumn's kite over the primary screen
@@ -100,6 +101,7 @@ namespace JuleHygge
             s.PauseFullscreen = B(d, "PauseFullscreen", s.PauseFullscreen);
             s.Snowman = B(d, "Snowman", s.Snowman);
             s.AllScreens = B(d, "AllScreens", s.AllScreens);
+            s.Skiers = B(d, "Skiers", s.Skiers);
             s.Plow = B(d, "Plow", s.Plow);
             s.PlowModel = I(d, "PlowModel", -1);
             if (s.PlowModel < -1 || s.PlowModel > 3) s.PlowModel = -1;
@@ -113,8 +115,9 @@ namespace JuleHygge
             s.FrameRate = I(d, "FrameRate", s.FrameRate);
             if (Array.IndexOf(new[] { 12, 20, 30, 60 }, s.FrameRate) < 0) s.FrameRate = 20;
             // (a theme this version does not have shows as Christmas)
+            s.Season = I(d, "Season", 0);
             s.Theme = I(d, "Theme", 0);
-            if (s.Theme < 0 || s.Theme > 5) s.Theme = 0;
+            if (s.Theme < 0 || s.Theme > 6) s.Theme = 0;
             s.OfrendaSeconds = Math.Max(0, I(d, "OfrendaSeconds", 0));
             s.Kite = B(d, "Kite", s.Kite);
             s.Folk = Math.Max(0, Math.Min(5, I(d, "Folk", s.Folk)));
@@ -160,8 +163,8 @@ namespace JuleHygge
                     "Snow=" + B(Snow), "SnowGround=" + B(SnowGround), "Santa=" + B(Santa),
                     "MarketWallpaper=" + B(MarketWallpaper), "PlowModel=" + PlowModel, "RepeatNews=" + B(RepeatNews),
                     "Nisser=" + B(Nisser), "Lights=" + B(Lights), "PauseFullscreen=" + B(PauseFullscreen),
-                    "Snowman=" + B(Snowman), "AllScreens=" + B(AllScreens), "Plow=" + B(Plow), "WindowSnow=" + B(WindowSnow), "Sound=" + B(Sound), "PlowSound=" + B(PlowSound), "SoundLevel=" + SoundLevel, "LightStyle=" + LightStyle, "WindowLights=" + B(WindowLights),
-                    "SnowLevel=" + SnowLevel, "NisseCount=" + NisseCount, "PowerSave=" + PowerSave, "FrameRate=" + FrameRate, "Theme=" + Theme, "Kite=" + B(Kite), "Folk=" + Folk, "Carnival=" + Carnival, "AutoUpdate=" + B(AutoUpdate), "LastVersion=" + LastVersion, "Language=" + Language,
+                    "Snowman=" + B(Snowman), "AllScreens=" + B(AllScreens), "Plow=" + B(Plow), "Skiers=" + B(Skiers), "WindowSnow=" + B(WindowSnow), "Sound=" + B(Sound), "PlowSound=" + B(PlowSound), "SoundLevel=" + SoundLevel, "LightStyle=" + LightStyle, "WindowLights=" + B(WindowLights),
+                    "SnowLevel=" + SnowLevel, "NisseCount=" + NisseCount, "PowerSave=" + PowerSave, "FrameRate=" + FrameRate, "Season=" + Season, "Theme=" + Theme, "Kite=" + B(Kite), "Folk=" + Folk, "Carnival=" + Carnival, "AutoUpdate=" + B(AutoUpdate), "LastVersion=" + LastVersion, "Language=" + Language,
                     "SnowmanSeenStage=" + SnowmanSeenStage, "OfrendaSeconds=" + (int)OfrendaSeconds, "CalendarYear=" + CalendarYear,
                     "FirstRun=" + Ds(FirstRun), "LastDoorNotice=" + Ds(LastDoorNotice),
                     "OpenedDoors=" + string.Join(",", OpenedDoors.OrderBy(x => x)),

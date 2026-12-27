@@ -21,6 +21,7 @@ enum Ui {
         Palette(sideTop: rgb(54, 34, 78), sideBottom: rgb(20, 13, 30), accent: rgb(230, 108, 18), onAccent: .white, pile: rgb(96, 46, 20)),
         Palette(sideTop: rgb(24, 44, 100), sideBottom: rgb(9, 17, 46), accent: rgb(214, 164, 44), onAccent: rgb(30, 24, 8), pile: rgb(92, 70, 120)),
         Palette(sideTop: rgb(14, 108, 92), sideBottom: rgb(7, 58, 56), accent: rgb(222, 50, 128), onAccent: .white, pile: rgb(150, 60, 110)),
+        Palette(sideTop: rgb(70, 130, 180), sideBottom: rgb(25, 25, 112), accent: rgb(65, 105, 225), onAccent: .white, pile: rgb(240, 248, 255)),
     ]
     static var now = themes[0]
 
@@ -256,7 +257,7 @@ final class ThemeCards: DrawnView {
     var picture: ((Int, NSSize) -> NSImage?)?
     private var pictures: [Int: NSImage] = [:]
     private var hover = -1
-    private let columns = 3, count = 6, gap: CGFloat = 12, label: CGFloat = 28
+    private let columns = 4, count = 7, gap: CGFloat = 12, label: CGFloat = 28
 
     init() { super.init(frame: .zero); background = Ui.paper }
     required init?(coder: NSCoder) { fatalError() }
@@ -547,7 +548,7 @@ enum ThemePreview {
             while x <= w + 3 { hill.addLine(to: CGPoint(x: x, y: ground(min(x, w)))); x += 3 }
             hill.addLine(to: CGPoint(x: w, y: h)); hill.closeSubpath()
             g.addPath(hill); g.setFillColor(skin.pile.cgColor); g.fillPath()
-            if theme == 0 {
+            if theme == 0 || theme == 6 {
                 // snow: soft flakes of every size, and a star or two
                 for _ in 0..<26 {
                     let depth = rnd(), r = unit * (1.2 + depth * depth * 4.2)

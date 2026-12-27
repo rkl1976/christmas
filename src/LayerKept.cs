@@ -163,7 +163,7 @@ namespace JuleHygge
         void RefreshLights(float dt)
         {
             int lh = LightsHeight;
-            if (!cfg.Lights)
+            if (!cfg.Lights || c.Winter)
             {
                 if (lightsOn) { lightsOn = false; keptChanged.Add(lightsPic.Box); }
                 return;
@@ -551,6 +551,7 @@ namespace JuleHygge
                     if (IsPrimary && cfg.Snowman) DrawSnowman();
                     g.Flush(FlushIntention.Sync);
                     if (groundOn) Lay(groundPic, 0, 0, W, H, false);
+                    if (c.Winter) DrawSkiers();
                     foreach (var nn in nisser) if (nn.Magic <= 0) DrawNisse(nn);
                     DrawPlow();
                     DrawGifts();

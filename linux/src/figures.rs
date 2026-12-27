@@ -188,6 +188,23 @@ pub fn neighbor(rects: &[Rect], i: usize, dir: f32) -> Option<usize> {
     })
 }
 
+pub fn screen_row(rects: &[Rect], start: usize) -> Vec<usize> {
+    let mut row = vec![start];
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for i in 0..rects.len() {
+            if !row.contains(&i)
+                && row.iter().any(|&m| neighbor(rects, m, -1.0) == Some(i) || neighbor(rects, m, 1.0) == Some(i))
+            {
+                row.push(i);
+                grew = true;
+            }
+        }
+    }
+    row
+}
+
 impl Figures {
     pub fn new(seed: u64) -> Figures {
         Figures {
@@ -601,19 +618,7 @@ impl Figures {
         }
         // all screens joined edge to edge with the starting screen, left and right
         let rects: Vec<Rect> = screens.iter().map(|s| s.rect).collect();
-        let mut row = vec![start];
-        let mut grew = true;
-        while grew {
-            grew = false;
-            for i in 0..rects.len() {
-                if !row.contains(&i)
-                    && row.iter().any(|&m| neighbor(&rects, m, -1.0) == Some(i) || neighbor(&rects, m, 1.0) == Some(i))
-                {
-                    row.push(i);
-                    grew = true;
-                }
-            }
-        }
+        let row = screen_row(&rects, start);
         let p = &mut self.plow;
         p.min_x = row.iter().map(|&i| rects[i].x as f32).fold(f32::MAX, f32::min);
         p.max_x = row.iter().map(|&i| rects[i].right() as f32).fold(f32::MIN, f32::max);

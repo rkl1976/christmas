@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 
 /// New Year (Theme.nytaar): each Christmas element in its New Year form, drawn here beside the overlay's own code
 /// (Overlay.swift calls in where the theme branches). Confetti and streamers fall and pile up in the leaves' place
@@ -29,10 +30,44 @@ extension ScreenOverlay {
         return (F((p.hour ?? 0) % 12) + m / 60, m, s)
     }
 
+    private var clockCaption: String {
+        let left = c.newYearLeft
+        if left <= 0 { return L("★ Godt nytår! ★") }
+        let days = Int(left / 86400), hours = Int(left / 3600) % 24
+        if days == 0 {
+            let minutes = Int(ceil(left / 60))
+            let time = left < 60 ? String(format: "0:00:%02d", Int(ceil(left)))
+                : String(format: "%d:%02d", minutes / 60, minutes % 60)
+            return L("{0} til nytår", time)
+        }
+        let d = days == 1 ? L("1 dag") : L("{0} dage", days)
+        let h = hours == 1 ? L("1 time") : L("{0} timer", hours)
+        return L("{0} og {1} til nytår", d, h)
+    }
+
+    func drawClockSign(_ g: CGContext) {
+        let attr = NSAttributedString(string: clockCaption, attributes: [
+            .font: NSFont.boldSystemFont(ofSize: 13), .foregroundColor: NSColor.white
+        ])
+        let line = CTLineCreateWithAttributedString(attr)
+        let width = max(1, F(CTLineGetTypographicBounds(line, nil, nil, nil)))
+        let w = min(238, width + 18)
+        let box = CGRect(x: -w / 2, y: -42, width: w, height: 24)
+        g.saveGState()
+        g.setFillColor(C(20, 32, 63)); g.fill(box)
+        g.setStrokeColor(C(235, 195, 70)); g.stroke(box, width: 1)
+        g.translateBy(x: 0, y: -25.5)
+        g.scaleBy(x: min(1, (w - 10) / width), y: -1)
+        g.textMatrix = .identity
+        g.textPosition = CGPoint(x: -width / 2, y: 0)
+        CTLineDraw(line, g)
+        g.restoreGState()
+    }
+
     /// When the clock must be drawn again: every minute, and every second while its second hand is shown.
     var clockKey: String {
         let p = Calendar.current.dateComponents([.hour, .minute, .second], from: c.clockNow)
-        return "\(p.hour ?? 0):\(p.minute ?? 0)" + (c.newYearClose ? ":\(p.second ?? 0)" : "")
+        return clockCaption + " \(p.hour ?? 0):\(p.minute ?? 0)" + (c.newYearClose ? ":\(p.second ?? 0)" : "")
     }
 
     /// One paper lantern: a round ribbed ball, `r` wide to each side of (cx, cy), glowing a little.

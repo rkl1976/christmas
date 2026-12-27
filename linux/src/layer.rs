@@ -70,6 +70,7 @@ pub struct SceneState<'a> {
     pub power_save: bool,
     pub lights: bool,
     pub elves: bool,
+    pub skiers: bool,
     /// Chosen number of elves per screen (setting `NisseCount`).
     pub elf_count: i32,
     /// The stage today (1..=12) of what grows by the day, autumn's haystack; 0 when it is switched off and in the
@@ -113,6 +114,7 @@ pub struct SceneState<'a> {
     /// be drawn again (every minute; every second in the last one).
     pub clock: (f64, f64, Option<f64>),
     pub clock_key: i32,
+    pub clock_caption: &'a str,
     /// The last minutes before midnight: the guests on the clock's screen stand round it.
     pub gather: bool,
     /// Carnival (setting `Theme` = 5): 0 when it is another theme, else which carnival it is,
@@ -421,6 +423,8 @@ pub struct Layer {
     plow_smoke_timer: f32,
     plow_chunk_acc: f32,
     plow_pushed: f32,
+    ski_row: (f32, f32, f32),
+    ski_sheets: Vec<cairo::ImageSurface>,
     elves: Vec<Elf>,
     outgoing: Vec<Elf>,
     next_elf_id: u64,
@@ -504,6 +508,8 @@ impl Layer {
             plow_smoke_timer: 0.0,
             plow_chunk_acc: 0.0,
             plow_pushed: 0.0,
+            ski_row: (rect.x as f32, rect.right() as f32, s),
+            ski_sheets: Vec::new(),
             elves: Vec::new(),
             outgoing: Vec::new(),
             // seeds differ per screen, so elf ids from different screens do not collide
@@ -662,6 +668,7 @@ impl Layer {
         self.draw_santa_and_sparks(st);
         self.draw_embers(st);
         self.draw_kite(dt, st);
+        if st.skiers { self.draw_skiers(st.time); }
         self.draw_elves(st, st.folk);
         self.draw_plow(st);
         self.draw_rain(st); // behind the leaves
@@ -1003,6 +1010,76 @@ impl Layer {
         }
     }
 
+    pub fn set_ski_row(&mut self, rects: &[Rect], start: usize) {
+        let mut left = self.rect.x;
+        let mut right = self.rect.right();
+        let mut height = self.rect.h;
+        for i in crate::figures::screen_row(rects, start) {
+            left = left.min(rects[i].x);
+            right = right.max(rects[i].right());
+            height = height.max(rects[i].h);
+        }
+        self.ski_row = (left as f32, right as f32, (height as f32 / 1080.0).max(0.6));
+    }
+
+    fn draw_skiers(&mut self, time: f64) {
+        const SLOTS: [[usize; 4]; 8] = [
+            [0, 1, 2, 3], [2, 0, 3, 1], [1, 3, 2, 0], [3, 1, 0, 2],
+            [1, 0, 2, 3], [0, 3, 1, 2], [3, 2, 0, 1], [2, 1, 3, 0],
+        ];
+        let (row_left, row_right, scale) = self.ski_row;
+        let length = ((row_right - row_left) / scale) as f64 + 960.0;
+        let distance = time * 118.0 + 620.0;
+        let pass = (distance / length) as usize;
+        let reverse = pass % 2 == 1;
+        if self.ski_sheets.is_empty() {
+            let sheets: [&[u8]; 4] = [
+                include_bytes!("../../assets/sprites/skier0.png"),
+                include_bytes!("../../assets/sprites/skier1.png"),
+                include_bytes!("../../assets/sprites/skier2.png"),
+                include_bytes!("../../assets/sprites/skier3.png"),
+            ];
+            for mut bytes in sheets {
+                if let Ok(image) = cairo::ImageSurface::create_from_png(&mut bytes) {
+                    self.ski_sheets.push(image);
+                }
+            }
+        }
+        for i in 0..self.ski_sheets.len() {
+            let size = [92.0, 66.0, 57.0, 88.0][i] * self.s;
+            let cycle = time * [3.65, 4.93, 5.57, 4.12][i] + i as f64 * 1.37;
+            let glide = 24.0 * (cycle * 0.21).sin() + 2.0 * (cycle * std::f64::consts::PI).sin();
+            let slot = SLOTS[pass % SLOTS.len()][i];
+            let gap = [0.0, 158.0, 304.0, 480.0][slot];
+            let offset = (distance % length + glide - 90.0 - gap) as f32 * scale;
+            let gx = if reverse { row_right - offset } else { row_left + offset };
+            let x = gx - self.rect.x as f32;
+            if x < -size || x > self.w as f32 + size { continue; }
+            let frame = cycle as usize % 4;
+            let ground = self.ground_y - heap_at(&self.heap, x.clamp(0.0, self.w as f32 - 1.0));
+            let y = ground - size * if frame < 2 { 0.81 } else { 0.79 };
+            let left = x - size / 2.0;
+            self.mark(left - 2.0, y - 2.0, size + 4.0, size + 4.0);
+            let sheet = &self.ski_sheets[i];
+            let cr = &self.canvas.cr;
+            let w = sheet.width() as f64 / 2.0;
+            let h = sheet.height() as f64 / 2.0;
+            let _ = cr.save();
+            cr.translate(left.into(), y.into());
+            if reverse {
+                cr.translate(size.into(), 0.0);
+                cr.scale(-1.0, 1.0);
+            }
+            cr.scale(size as f64 / w, size as f64 / h);
+            cr.rectangle(0.0, 0.0, w, h);
+            cr.clip();
+            if cr.set_source_surface(sheet, -((frame % 2) as f64) * w, -((frame / 2) as f64) * h).is_ok() {
+                let _ = cr.paint();
+            }
+            let _ = cr.restore();
+        }
+    }
+
     fn draw_snow(&mut self, st: &SceneState) {
         // Dots go straight into the buffer, so Cairo must finish the figures first.
         self.canvas.surface.flush();
@@ -1130,6 +1207,7 @@ mod tests {
             // the figures are off here; tests that need them switch them on
             lights: false,
             elves: false,
+            skiers: false,
             elf_count: 3,
             snowman_stage: 0,
             build: None,
@@ -1151,10 +1229,51 @@ mod tests {
             embers: &[],
             clock: (0.0, 0.0, None),
             clock_key: 0,
+            clock_caption: "",
             gather: false,
             carnival: 0,
             beat_count: 0.0,
         }
+    }
+
+    #[test]
+    fn winter_skiers_share_one_route_across_monitors_in_both_directions() {
+        let rects = [Rect::new(-400, 0, 400, 180), Rect::new(0, 0, 400, 180)];
+        let mut left = Layer::new(rects[0], false, 1.0, 42).unwrap();
+        let mut right = Layer::new(rects[1], true, 1.0, 42).unwrap();
+        left.set_ski_row(&rects, 0);
+        right.set_ski_row(&rects, 1);
+        assert_eq!(left.ski_row, right.ski_row);
+        let mut scene = SceneState { skiers: true, snow_on: false, snow_ground: false, ..state() };
+        let length = 800.0 / 0.6 + 960.0;
+        for pass in 0..4 {
+            for (step, distance) in [620.0, 1340.0].iter().enumerate() {
+                scene.time = (pass as f64 * length + distance - 620.0) / 118.0;
+                left.frame(0.05, &scene);
+                right.frame(0.05, &scene);
+                let on_left = (pass + step) % 2 == 0;
+                assert_eq!(left.pixels().iter().any(|&p| p != 0), on_left, "left {pass} {step}");
+                assert_eq!(right.pixels().iter().any(|&p| p != 0), !on_left, "right {pass} {step}");
+            }
+        }
+        let mixed = [rects[0], Rect::new(0, 0, 1920, 1080)];
+        left.set_ski_row(&mixed, 0);
+        assert_eq!(left.ski_row, (-400.0, 1920.0, 1.0));
+    }
+
+    #[test]
+    fn winter_skiers_cross_the_screen_without_trails() {
+        let mut layer = Layer::new(Rect::new(0, 0, 800, 240), true, 1.0, 42).unwrap();
+        let mut scene = SceneState { skiers: true, snow_on: false, snow_ground: false, ..state() };
+        for frame in 0..30 {
+            scene.time = frame as f64 * 0.1;
+            layer.frame(0.1, &scene);
+            assert_eq!(layer.ski_sheets.len(), 4);
+            assert!(layer.pixels().iter().any(|&pixel| pixel != 0));
+        }
+        scene.skiers = false;
+        layer.frame(0.1, &scene);
+        assert!(layer.pixels().iter().all(|&pixel| pixel == 0));
     }
 
     #[test]

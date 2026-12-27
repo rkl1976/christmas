@@ -265,6 +265,29 @@ pub(super) fn party_clock(cr: &Context, stage: i32, hour: f64, minute: f64, seco
     }
 }
 
+pub(super) fn clock_sign(cr: &Context, x: f64, y: f64, s: f64, caption: &str) {
+    let _ = cr.save();
+    cr.translate(x, y);
+    cr.scale(s, s);
+    cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+    cr.set_font_size(13.0);
+    if let Ok(ext) = cr.text_extents(caption) {
+        let width = ext.width().max(1.0);
+        let w = (width + 18.0).min(238.0);
+        cr.rectangle(-w / 2.0, -42.0, w, 24.0);
+        cr.set_source_rgb(0.078, 0.125, 0.247);
+        let _ = cr.fill_preserve();
+        cr.set_line_width(1.0);
+        cr.set_source_rgb(0.92, 0.76, 0.27);
+        let _ = cr.stroke();
+        cr.set_source_rgb(1.0, 1.0, 1.0);
+        cr.scale(((w - 10.0) / width).min(1.0), 1.0);
+        cr.move_to(-width / 2.0 - ext.x_bearing(), -30.0 - ext.height() / 2.0 - ext.y_bearing());
+        let _ = cr.show_text(caption);
+    }
+    let _ = cr.restore();
+}
+
 // ---------------------------------------------------------------------- party guests
 /// How a guest stands: the pose of the elf it stands in for.
 pub(super) struct GuestPose {

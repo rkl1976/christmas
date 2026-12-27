@@ -4,6 +4,8 @@
 
 Et lille juleoverlay til Windows, macOS og Linux: snevejr, sne der lægger sig på proceslinjen, julemanden i kane med rensdyr (og Rudolf), nisser der går rundt på proceslinjen, julelys langs toppen af skærmen, børn der bygger en snemand (som sneploven kører ned), og en julekalender med 24 låger.
 
+**Winter and New Year** - Christmas switches to New Year on 27 December. The menu counts down the days to New Year's Eve, then the time to midnight. At 01:00 on 1 January, after the fireworks, Winter brings snow, a snowplow, children playing and four cross-country skiers. The skiers cross adjacent screens together, changing direction and order on each pass. You can turn them off separately. Christmas returns on 1 December. A manual choice lasts until the next seasonal change. Other themes stay selected.
+
 ![Santa flies across the screen in a snowstorm, and the snow plow clears the taskbar](docs/media/julehygge.gif)
 
 | Snow on windows, nisser, snowman and lights | Advent calendar |

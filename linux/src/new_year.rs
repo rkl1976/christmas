@@ -35,6 +35,7 @@ pub struct NewYear {
     pub tune_hold_until: f64,
     /// The menu's countdown line as last made, and when it is made again.
     pub countdown: String,
+    pub caption: String,
     countdown_at: f64,
 }
 
@@ -54,13 +55,29 @@ pub fn countdown_text(left: f64) -> String {
     if left <= 0.0 {
         return text::new_year_greeting();
     }
-    match (left / 86400.0).floor() as i64 {
+    match (left / 86400.0).ceil() as i64 - 1 {
         0 => {
             let minutes = (left / 60.0).ceil() as i64;
             text::new_year_midnight(minutes / 60, minutes % 60)
         }
         days => text::new_year_days(days),
     }
+}
+
+fn clock_caption(left: f64) -> String {
+    use crate::lang::{tr, trf};
+    if left <= 0.0 { return text::new_year_greeting(); }
+    let days = (left / 86400.0) as i32;
+    let hours = (left / 3600.0) as i32 % 24;
+    if days == 0 {
+        let minutes = (left / 60.0).ceil() as i32;
+        let time = if left < 60.0 { format!("0:00:{:02}", left.ceil() as i32) }
+            else { format!("{}:{:02}", minutes / 60, minutes % 60) };
+        return trf("{0} til nytår", &[&time]);
+    }
+    let d = if days == 1 { tr("1 dag") } else { trf("{0} dage", &[&days.to_string()]) };
+    let h = if hours == 1 { tr("1 time") } else { trf("{0} timer", &[&hours.to_string()]) };
+    trf("{0} og {1} til nytår", &[&d, &h])
 }
 
 impl NewYear {
@@ -74,6 +91,7 @@ impl NewYear {
             counted: 0,
             tune_hold_until: -1.0,
             countdown: String::new(),
+            caption: String::new(),
             countdown_at: 0.0,
         }
     }
@@ -127,7 +145,9 @@ impl NewYear {
             return false;
         }
         self.countdown_at = time + 1.0;
-        let now = countdown_text(self.left(time));
+        let left = self.left(time);
+        self.caption = clock_caption(left);
+        let now = countdown_text(left);
         if now == self.countdown {
             return false;
         }

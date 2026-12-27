@@ -35,8 +35,54 @@ namespace JuleHygge
 
         Bitmap partyGarlandBmp;
 
+        Bitmap clockSign;
+        string clockCaption;
+
+        internal static string ClockCaption(double left)
+        {
+            if (left <= 0) return Lang.T("★ Godt nytår! ★");
+            int days = (int)(left / 86400), hours = (int)(left / 3600) % 24;
+            if (days == 0)
+            {
+                int minutes = (int)Math.Ceiling(left / 60);
+                string time = left < 60 ? "0:00:" + ((int)Math.Ceiling(left)).ToString("00")
+                    : (minutes / 60) + ":" + (minutes % 60).ToString("00");
+                return Lang.T("{0} til nytår", time);
+            }
+            string d = days == 1 ? Lang.T("1 dag") : Lang.T("{0} dage", days);
+            string h = hours == 1 ? Lang.T("1 time") : Lang.T("{0} timer", hours);
+            return Lang.T("{0} og {1} til nytår", d, h);
+        }
+
+        void DrawClockSign()
+        {
+            string caption = ClockCaption(c.NewYearLeft);
+            if (caption != clockCaption)
+            {
+                if (clockSign != null) clockSign.Dispose();
+                clockCaption = caption;
+                clockSign = new Bitmap((int)Math.Ceiling(240 * S), (int)Math.Ceiling(26 * S), PixelFormat.Format32bppPArgb);
+                using (var target = Graphics.FromImage(clockSign))
+                using (var font = new Font("Segoe UI", 13 * S, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var ink = new SolidBrush(C(20, 32, 63)))
+                using (var rim = new Pen(PartyGold, S))
+                {
+                    target.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    var text = target.MeasureString(caption, font);
+                    float width = Math.Min(238 * S, text.Width + 16 * S);
+                    target.TranslateTransform(clockSign.Width / 2f, clockSign.Height / 2f);
+                    target.FillRectangle(ink, -width / 2, -12 * S, width, 24 * S);
+                    target.DrawRectangle(rim, -width / 2, -12 * S, width, 24 * S);
+                    target.ScaleTransform(Math.Min(1, (width - 10 * S) / text.Width), 1);
+                    target.DrawString(caption, font, Brushes.White, -text.Width / 2, -text.Height / 2);
+                }
+            }
+            g.DrawImage(clockSign, -120, -43, 240, 26);
+        }
+
         void DisposeNytaar()
         {
+            if (clockSign != null) { clockSign.Dispose(); clockSign = null; clockCaption = null; }
             if (partyGarlandBmp != null) { partyGarlandBmp.Dispose(); partyGarlandBmp = null; }
         }
 

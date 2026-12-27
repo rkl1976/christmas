@@ -170,7 +170,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     // Santa's gifts (Gifts.swift): those dropped, and where he lets the next ones go on this trip (global x)
     var gifts: [GiftDrop] = []
     /// Cluster lights round the windows (WindowLights.swift): only with the Christmas lights on.
-    var windowLightsOn: Bool { cfg.windowLights && cfg.lights && theme == .jul }
+    var windowLightsOn: Bool { !winter && cfg.windowLights && cfg.lights && theme == .jul }
     var giftPlaces: [F] = []
     private var countdownItem: NSMenuItem!
     private(set) var powerSave = false
@@ -182,6 +182,26 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// number of flakes follows this, so a change comes on gradually; wind, speed and drifts follow the level.
     var snowAmount: F { time < stormUntil ? 2 : cfg.snowLevel == 3 ? F(Weather.amount()) : F(cfg.snowLevel) }
     var snowOn: Bool { cfg.snow || time < stormUntil }
+    var winter: Bool { cfg.theme == 6 }
+
+    // Winter reuses the snow, children and plow of the Christmas scene.
+    private func checkSeason(startup: Bool) {
+        let now = clockNow
+        let d = JuleClock.parts(now)
+        let season: Int
+        if d.month == 12 { season = d.year * 100 + (d.day >= 27 ? 4 : 0) }
+        else if d.month == 1 && d.day == 1 && Calendar.current.component(.hour, from: now) == 0 {
+            season = (d.year - 1) * 100 + 4
+        } else { season = d.month <= 2 ? d.year * 100 + 6 : 0 }
+        guard season != cfg.season else { return }
+        cfg.season = season
+        if season != 0 && (theme == .jul || theme == .nytaar) && cfg.theme != season % 100 {
+            cfg.theme = season % 100
+            if !startup { themeChanged(); refreshSettings() }
+        }
+        cfg.save()
+    }
+
     var theme: Theme { Theme(rawValue: cfg.theme) ?? .jul }
     /// Nisser or elves in the Christmas theme: the user's choice, or by language and region (see Folk).
     var folk: Folk { Folk.chosen(cfg.folk) }
@@ -196,6 +216,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
 
     override init() {
         super.init()
+        checkSeason(startup: true)
         if cfg.firstRun == nil { cfg.firstRun = JuleClock.today; cfg.save() }
         buildStatusItem()
         buildOverlays()
@@ -412,6 +433,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         dayTimer -= dt
         if dayTimer <= 0 {
             dayTimer = 30
+            checkSeason(startup: false)
             if JuleClock.today != lastDay { updateDaily(startup: false) }
         }
         powerTimer -= dt
@@ -500,6 +522,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     // ------------------------------------------------------------------ julemanden
     /// Sends Santa over a random screen, or over `screen` only (e.g. the camera scene).
     func launchSanta(on screen: ScreenOverlay? = nil) {
+        guard !winter else { return }
         if santaActive || overlays.isEmpty { return }
         // (carnival's truck and its street sweepers share the ground: never both at once)
         if theme == .karneval && plow.active { return }
@@ -721,7 +744,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     var clockNow: Date { Date().addingTimeInterval(clockShift) }
     static func nextNewYear(after d: Date) -> Date { JuleClock.make(JuleClock.parts(d).year + 1, 1, 1) }
     /// The midnight that is counted down to. It stays for an hour after it has passed, then it is next year's.
-    private lazy var newYearAt = Controller.nextNewYear(after: clockNow)
+    private lazy var newYearAt = Controller.nextNewYear(after: clockNow.addingTimeInterval(-3600))
     /// Seconds to midnight (negative for the hour after it).
     var newYearLeft: Double { newYearAt.timeIntervalSince(clockNow) }
     /// The last minute: the clock gets its second hand.
@@ -761,7 +784,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         }
         var left = newYearLeft
         if left < -3600 { newYearAt = Self.nextNewYear(after: clockNow); left = newYearLeft }
-        setStatusText(Self.menuBarCountdown(left: left, year: JuleClock.parts(newYearAt).year))
+        setStatusText(left > 86400 && left <= 6 * 86400 ? newYearCountdown() : Self.menuBarCountdown(left: left, year: JuleClock.parts(newYearAt).year))
         // (after the screens have slept the time left has jumped: nothing is played late)
         let running = lastLeft - left < 2
         // the last ten seconds, written in sparks over the clock, one number at a time
@@ -1044,11 +1067,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         ErrorLog.debug("halloween plow: \(ghostsBlow ? "ghosts blow" : "witch sweeps")")
     }
 
-    private func startPlow(from start: ScreenOverlay) {
-        if plow.active { return }
-        // (carnival's sweepers wait until the band truck has gone by)
-        if theme == .karneval && santaActive { plow.cooldown = 15; return }
-        if theme == .halloween { pickHalloweenPlow() }
+    func screenRow(from start: ScreenOverlay) -> [ScreenOverlay] {
         // all screens joined edge to edge with the starting screen, left and right
         var row = [start]
         var grew = true
@@ -1060,6 +1079,15 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                 if abs(b.maxX - lo) < 2 || abs(b.minX - hi) < 2 { row.append(o); grew = true }
             }
         }
+        return row
+    }
+
+    private func startPlow(from start: ScreenOverlay) {
+        if plow.active { return }
+        // (carnival's sweepers wait until the band truck has gone by)
+        if theme == .karneval && santaActive { plow.cooldown = 15; return }
+        if theme == .halloween { pickHalloweenPlow() }
+        let row = screenRow(from: start)
         plow.minX = row.map { $0.screenBounds.minX }.min()!
         plow.maxX = row.map { $0.screenBounds.maxX }.max()!
         plow.members = Set(row.map { ObjectIdentifier($0) })
@@ -1216,6 +1244,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// Another theme was chosen in the menu: the ofrenda is taken down, so a new one is built from its first step
     /// the next time De dødes dag is chosen.
     func themeChanged() {
+        finishRuns()
         cfg.ofrendaSeconds = 0
         ofrendaSaveTimer = 0
         celebrateAt = -1
@@ -1310,7 +1339,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         menu.addItem(themed(plowCameraItem, "Send løvsugeren ind i kameraet", "Send æselkærren ind i kameraet"))
         menu.addItem(.separator())
         // the theme is the one setting that is also here: it is what one changes with the seasons
-        menu.addItem(choice("Tema", Theme.names, [0, 1, 2, 3, 4, 5], { $0.theme }, { [unowned self] in if $0.theme != $1 { $0.theme = $1; themeChanged(); refreshSettings() } }))
+        menu.addItem(choice("Tema", Theme.names, Array(Theme.names.indices), { $0.theme }, { [unowned self] in if $0.theme != $1 { $0.theme = $1; themeChanged(); refreshSettings() } }))
         // boss mode: hides everything until it is chosen again (also a hotkey, see Shortcuts.swift)
         pauseItem = item("Pause (skjul alt)") { [unowned self] _ in toggleBoss() }
         menu.addItem(pauseItem)
@@ -1340,7 +1369,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         for t in titledItems { t.item.title = L(t.da) }
         for t in themedItems {
             let text = themeText(t.jul, t.efteraar, t.muertos, folk: t.folk)
-            t.item.isHidden = text == nil
+            t.item.isHidden = text == nil || (winter && (t.item === countdownItem || t.item === calendarItem))
             if !t.item.isSeparatorItem, let text { t.item.title = text }
         }
         calendarItem.attributedTitle = NSAttributedString(string: L("Julekalender…"), attributes: [.font: NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)])

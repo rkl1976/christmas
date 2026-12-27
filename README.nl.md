@@ -4,6 +4,8 @@
 
 Een kleine kerstoverlay voor Windows, macOS en Linux: er valt sneeuw over je bureaublad die blijft liggen op de taakbalk en op je vensters, de Kerstman vliegt voorbij in zijn slee met rendieren (en Rudolf), kleine figuurtjes lopen onder aan het scherm en ruilen cadeautjes, bovenaan hangt kerstverlichting, kinderen bouwen een sneeuwpop (die de sneeuwschuiver omverrijdt), en er is een adventskalender met 24 deurtjes.
 
+**Winter and New Year** - Christmas switches to New Year on 27 December. The menu counts down the days to New Year's Eve, then the time to midnight. At 01:00 on 1 January, after the fireworks, Winter brings snow, a snowplow, children playing and four cross-country skiers. The skiers cross adjacent screens together, changing direction and order on each pass. You can turn them off separately. Christmas returns on 1 December. A manual choice lasts until the next seasonal change. Other themes stay selected.
+
 ![De Kerstman vliegt in een sneeuwstorm over het scherm, en de sneeuwschuiver ruimt de taakbalk](docs/media/julehygge.gif)
 
 | Sneeuw op vensters, figuurtjes, sneeuwpop en lichtjes | Adventskalender |

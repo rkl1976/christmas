@@ -24,7 +24,8 @@ namespace JuleHygge
             new Palette { SideTop = Color.FromArgb(86, 38, 120), SideBottom = Color.FromArgb(42, 17, 64), Accent = Color.FromArgb(232, 126, 12), OnAccent = Color.White, Pile = Color.FromArgb(168, 72, 8) },
             new Palette { SideTop = Color.FromArgb(54, 34, 78), SideBottom = Color.FromArgb(20, 13, 30), Accent = Color.FromArgb(230, 108, 18), OnAccent = Color.White, Pile = Color.FromArgb(96, 46, 20) },
             new Palette { SideTop = Color.FromArgb(24, 44, 100), SideBottom = Color.FromArgb(9, 17, 46), Accent = Color.FromArgb(214, 164, 44), OnAccent = Color.FromArgb(30, 24, 8), Pile = Color.FromArgb(92, 70, 120) },
-            new Palette { SideTop = Color.FromArgb(14, 108, 92), SideBottom = Color.FromArgb(7, 58, 56), Accent = Color.FromArgb(222, 50, 128), OnAccent = Color.White, Pile = Color.FromArgb(150, 60, 110) } };
+            new Palette { SideTop = Color.FromArgb(14, 108, 92), SideBottom = Color.FromArgb(7, 58, 56), Accent = Color.FromArgb(222, 50, 128), OnAccent = Color.White, Pile = Color.FromArgb(150, 60, 110) },
+            new Palette { SideTop = Color.SteelBlue, SideBottom = Color.MidnightBlue, Accent = Color.RoyalBlue, OnAccent = Color.White, Pile = Color.AliceBlue } };
 
         public static Palette Now = Themes[0];
         public static float K = 1;
@@ -415,9 +416,9 @@ namespace JuleHygge
         public Action<int> Choose;
         public Func<int, string> NameOf;
         public Func<int, Size, Bitmap> Picture;
-        readonly Bitmap[] pictures = new Bitmap[6];
+        readonly Bitmap[] pictures = new Bitmap[Count];
         int hover = -1;
-        const int Columns = 3, Count = 6;
+        const int Columns = 4, Count = 7;
 
         public ThemeCards()
         {

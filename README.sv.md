@@ -4,6 +4,8 @@
 
 Ett litet julöverlägg för Windows, macOS och Linux: snön faller över skrivbordet och lägger sig på aktivitetsfältet och på dina fönster, jultomten flyger förbi i sin släde med renar (och Rudolf), små figurer går längs skärmens nederkant och byter klappar, julbelysning hänger längs överkanten, barn bygger en snögubbe (som snöplogen kör över), och det finns en julkalender med 24 luckor.
 
+**Winter and New Year** - Christmas switches to New Year on 27 December. The menu counts down the days to New Year's Eve, then the time to midnight. At 01:00 on 1 January, after the fireworks, Winter brings snow, a snowplow, children playing and four cross-country skiers. The skiers cross adjacent screens together, changing direction and order on each pass. You can turn them off separately. Christmas returns on 1 December. A manual choice lasts until the next seasonal change. Other themes stay selected.
+
 ![Jultomten flyger över skärmen i en snöstorm, och snöplogen röjer aktivitetsfältet](docs/media/julehygge.gif)
 
 | Snö på fönster, figurer, snögubbe och belysning | Julkalender |

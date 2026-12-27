@@ -101,9 +101,9 @@ namespace JuleHygge
         // (altar) for the snowman, monarch butterflies for Santa, calacas (skeletons) for the nisser, papel picado
         // for the lights, candles on the window edges and a donkey cart for the plow (LayerMuertos.cs).
         public bool Muertos { get { return Cfg.Theme == 2; } }
-        public bool Christmas { get { return Cfg.Theme == 0; } }
+        public bool Christmas { get { return Cfg.Theme == 0 || Winter; } }
         // Cluster lights round the windows (an experiment, LayerWindowLights.cs): only with the Christmas lights on.
-        public bool WindowLightsOn { get { return Cfg.WindowLights && Cfg.Lights && Christmas; } }
+        public bool WindowLightsOn { get { return Cfg.WindowLights && Cfg.Lights && Christmas && !Winter; } }
         // Halloween (Cfg.Theme 3), as the macOS version (OverlayHalloween.swift): autumn's leaves fall, jack-o'-lanterns
         // are carved in the snowman's place, a witch on her broom flies in Santa's, ghosts and children dressed up for
         // trick or treat walk in the nisser's, a string of pumpkin lanterns and bats hangs in the lights', black cats
@@ -230,7 +230,7 @@ namespace JuleHygge
             ErrorLog.Debug("halloween plow: " + (GhostsBlow ? "ghosts blow" : "witch sweeps"));
         }
         // Leaves or petals instead of snow: fewer and bigger pictures, turning as they fall.
-        public bool Leaves { get { return Cfg.Theme != 0; } }
+        public bool Leaves { get { return !Christmas; } }
         // Nisser or elves in the Christmas theme: the user's choice, or by language and region (see Folk).
         public int WalkerFolk { get { return Folk.Chosen(Cfg.Folk); } }
         public bool Elves { get { return WalkerFolk == Folk.Alfer; } }
@@ -309,7 +309,7 @@ namespace JuleHygge
 
         void UpdateMarketWallpaper()
         {
-            if (!Cfg.MarketWallpaper || locked || suspended || displayOff || screenSaver || BossMode)
+            if (Winter || !Cfg.MarketWallpaper || locked || suspended || displayOff || screenSaver || BossMode)
             {
                 CloseMarketWallpaper();
                 nextMarketAttempt = 0;
@@ -410,11 +410,34 @@ namespace JuleHygge
             return null;
         }
 
+        public bool Winter { get { return Cfg.Theme == 6; } }
+
+        // Record each boundary once so a manual choice survives restarts.
+        internal static int SeasonAt(DateTime now)
+        {
+            if (now.Month == 12) return now.Year * 100 + (now.Day >= 27 ? 4 : 0);
+            if (now.Month == 1 && now.Day == 1 && now.Hour == 0) return (now.Year - 1) * 100 + 4;
+            return now.Month <= 2 ? now.Year * 100 + 6 : 0;
+        }
+
+        void CheckSeason(bool startup)
+        {
+            int season = SeasonAt(ClockNow);
+            if (season == Cfg.Season) return;
+            Cfg.Season = season;
+            int next = season % 100;
+            bool change = season != 0 && (Christmas || Nytaar) && Cfg.Theme != next;
+            if (change) Cfg.Theme = next;
+            if (change && !startup) ThemeChanged();
+            Cfg.Save();
+        }
+
         public Controller()
         {
             invoker = new Control();
             var h = invoker.Handle;   // sikrer et vindueshåndtag til BeginInvoke
 
+            CheckSeason(true);
             if (Cfg.FirstRun == DateTime.MinValue) { Cfg.FirstRun = JuleClock.Today; Cfg.Save(); }
 
 
@@ -496,6 +519,7 @@ namespace JuleHygge
                 // (in boss mode the new screens stay hidden, as the old ones were)
                 if (BossMode) l.Blank(); else l.Show();
             }
+            foreach (var layer in layers) layer.SetSkiRow(ScreenRow(layer));
             if (SantaActive) SantaActive = false;
             Plow.Active = false;   // its screens are gone
             Plow.Members.Clear();
@@ -536,6 +560,7 @@ namespace JuleHygge
             if (dayTimer <= 0)
             {
                 dayTimer = 30;
+                CheckSeason(false);
                 if (JuleClock.Today != lastDay) UpdateDaily(false);
             }
 
@@ -628,12 +653,8 @@ namespace JuleHygge
             if (start != null) StartPlow(start);
         }
 
-        void StartPlow(Layer start)
+        List<Layer> ScreenRow(Layer start)
         {
-            if (Plow.Active) return;
-            // (carnival's sweepers wait until the band truck has gone by)
-            if (Karneval && SantaActive) { Plow.Cooldown = 15; return; }
-            if (Halloween) PickHalloweenPlow();
             // all screens joined edge to edge with the starting screen, left and right
             var row = new List<Layer> { start };
             for (bool grew = true; grew; )
@@ -647,6 +668,16 @@ namespace JuleHygge
                     if (grew) break;
                 }
             }
+            return row;
+        }
+
+        void StartPlow(Layer start)
+        {
+            if (Plow.Active) return;
+            // (carnival's sweepers wait until the band truck has gone by)
+            if (Karneval && SantaActive) { Plow.Cooldown = 15; return; }
+            if (Halloween) PickHalloweenPlow();
+            var row = ScreenRow(start);
             Plow.Members.Clear();
             Plow.MinX = float.MaxValue; Plow.MaxX = float.MinValue;
             foreach (var l in row)
@@ -849,6 +880,7 @@ namespace JuleHygge
         // ------------------------------------------------------------------ julemanden
         public void LaunchSanta()
         {
+            if (Winter) return;
             if (SantaActive || layers.Count == 0 || BossMode) return;
             // (carnival's truck and its street sweepers share the ground: never both at once)
             if (Karneval && Plow.Active) return;
@@ -1101,7 +1133,7 @@ namespace JuleHygge
         public DateTime ClockNow { get { return DateTime.Now + clockShift; } }
         static DateTime NextNewYear(DateTime after) { return new DateTime(after.Year + 1, 1, 1); }
         // The midnight that is counted down to. It stays for an hour after it has passed, then it is next year's.
-        DateTime newYearAt = NextNewYear(DateTime.Now + clockShift);
+        DateTime newYearAt = NextNewYear((DateTime.Now + clockShift).AddHours(-1));
         // Seconds to midnight (negative for the hour after it).
         public double NewYearLeft { get { return (newYearAt - ClockNow).TotalSeconds; } }
         // The last minute: the clock gets its second hand.
@@ -1142,7 +1174,7 @@ namespace JuleHygge
             }
             double left = NewYearLeft;
             if (left < -3600) { newYearAt = NextNewYear(ClockNow); left = NewYearLeft; }
-            SetTrayText(TrayCountdown(left, newYearAt.Year));
+            SetTrayText(left > 86400 && left <= 6 * 86400 ? NewYearCountdown() : TrayCountdown(left, newYearAt.Year));
             // (after the computer has slept the time left has jumped: nothing is played late)
             bool running = lastLeft - left < 2;
             // the last ten seconds, written in sparks over the clock, one number at a time
@@ -1384,6 +1416,7 @@ namespace JuleHygge
         // the next time De dødes dag is chosen.
         void ThemeChanged()
         {
+            FinishRuns();
             Cfg.OfrendaSeconds = 0;
             ofrendaSaveTimer = 0;
             celebrateAt = -1;
@@ -1528,7 +1561,7 @@ namespace JuleHygge
             foreach (var kv in danish) kv.Key.Text = Lang.T(kv.Value);
             foreach (var t in themedItems)
             {
-                t.Item.Available = ThemeShows(t.Jul, t.Efteraar, t.Muertos);
+                t.Item.Available = !(Winter && (t.Item == countdownItem || t.Jul.Contains("kalender"))) && ThemeShows(t.Jul, t.Efteraar, t.Muertos);
                 if (t.Item == countdownItem) continue;   // (its text is the countdown itself, set below)
                 t.Item.Text = ThemeText(t.Jul, t.Efteraar, t.Muertos);
             }
@@ -1704,7 +1737,7 @@ namespace JuleHygge
         {
             get
             {
-                int t = Math.Max(0, Math.Min(5, Cfg.Theme));
+                int t = Math.Max(0, Math.Min(5, Winter ? 0 : Cfg.Theme));
                 if (t == 0) return AppIcon;
                 return themeIcons[t] ?? (themeIcons[t] = MakeIcon(t));
             }

@@ -82,7 +82,7 @@ namespace JuleHygge
         IntPtr ulwDst, ulwSize, ulwSrc, ulwBlend, ulwDirty;
 
         bool PS { get { return c.PowerSave; } }
-        bool NisserOn { get { return cfg.Nisser; } }
+        bool NisserOn { get { return cfg.Nisser && !c.Winter; } }
         int LightsHeight { get { return (int)(70 * S); } }
 
         // Power-save mode: snow falls only in a band above the taskbar. Windows is handed the whole rectangle
@@ -171,6 +171,7 @@ namespace JuleHygge
         {
             FreeSurface();
             DisposeKept();
+            foreach (var frame in skiFrames) if (frame != null) frame.Dispose();
             if (pileBmp != null) { pileBmp.Dispose(); pileBmp = null; }
             DisposeAutumn();
             DisposeMuertos();
@@ -404,6 +405,7 @@ namespace JuleHygge
             LayGround();
             P(4);
             // in front of it
+            if (c.Winter) DrawSkiers();
             foreach (var n in nisser) if (n.Magic <= 0) DrawNisse(n);
             DrawPlow();
             DrawGifts();
@@ -1318,14 +1320,14 @@ namespace JuleHygge
             // (and the feather fans of carnival's float wider still)
             // (and the glow of Halloween's lit pumpkins reaches 78 to the sides and 29 below the ground: outside the
             // field it built up frame by frame into an orange haze, found by the self-check 2026-11-29)
-            float half = c.Karneval || c.Halloween ? 80 : c.Nytaar ? 72 : 62, below = c.Halloween ? 34 : 7;
+            float half = c.Karneval || c.Halloween ? 80 : c.Nytaar ? 123 : 62, below = c.Halloween ? 34 : 7;
             Mark(x - half * S, y - 135 * S, 2 * half * S, (135 + below) * S);
 
             var st = g.Save();
             g.TranslateTransform(x, y);
             g.ScaleTransform(S, S);
             if (c.Muertos) DrawOfrenda(stage); else if (c.Halloween) DrawPumpkins(stage);
-            else if (c.Nytaar) DrawPartyClock(stage); else if (c.Karneval) DrawFloat(stage); else DrawScarecrow(stage);
+            else if (c.Nytaar) { DrawPartyClock(stage); DrawClockSign(); } else if (c.Karneval) DrawFloat(stage); else DrawScarecrow(stage);
             g.Restore(st);
         }
 
@@ -2030,6 +2032,74 @@ namespace JuleHygge
             n.StateTimer = 4 + Rnd() * 6;
             nisser.Add(n);
             ErrorLog.Debug("nisse crossed to screen x=" + ScreenBounds.X + " dir=" + n.Dir + " (" + nisser.Count + " here now)");
+        }
+
+        readonly Bitmap[,] skiFrames = new Bitmap[4, 8];
+        static readonly Bitmap[] skiSheets = new Bitmap[4];
+
+        static readonly float[] skiSize = { 92, 66, 57, 88 };
+        static readonly double[] skiRate = { 3.65, 4.93, 5.57, 4.12 };
+        static readonly int[] skiGap = { 0, 158, 304, 480 };
+        static readonly int[,] skiSlots = {
+            { 0, 1, 2, 3 }, { 2, 0, 3, 1 }, { 1, 3, 2, 0 }, { 3, 1, 0, 2 },
+            { 1, 0, 2, 3 }, { 0, 3, 1, 2 }, { 3, 2, 0, 1 }, { 2, 1, 3, 0 }
+        };
+        float skiLeft, skiRight, skiScale;
+
+        public void SetSkiRow(List<Layer> row)
+        {
+            skiLeft = ScreenBounds.Left;
+            skiRight = ScreenBounds.Right;
+            skiScale = S;
+            foreach (var l in row)
+            {
+                skiLeft = Math.Min(skiLeft, l.ScreenBounds.Left);
+                skiRight = Math.Max(skiRight, l.ScreenBounds.Right);
+                skiScale = Math.Max(skiScale, l.S);
+            }
+        }
+
+        void DrawSkiers()
+        {
+            if (!cfg.Skiers || skiScale <= 0) return;
+            // One clock and one distance for the entire row, including mixed screen heights.
+            double length = (skiRight - skiLeft) / skiScale + 960;
+            double distance = c.Time * 118 + 620;
+            int pass = (int)(distance / length);
+            bool reverse = (pass & 1) != 0;
+            for (int i = 0; i < 4; i++)
+            {
+                float size = skiSize[i] * S;
+                double cycle = c.Time * skiRate[i] + i * 1.37;
+                double glide = 24 * Math.Sin(cycle * .21) + 2 * Math.Sin(cycle * Math.PI);
+                float offset = (float)(distance % length + glide - 90 - skiGap[skiSlots[pass % 8, i]]) * skiScale;
+                float x = (reverse ? skiRight - offset : skiLeft + offset) - ScreenBounds.Left;
+                if (x < -size || x > W + size) continue;
+                if (skiSheets[i] == null)
+                {
+                    using (var stream = typeof(Layer).Assembly.GetManifestResourceStream("sprites.skier" + i + ".png"))
+                    using (var image = new Bitmap(stream)) skiSheets[i] = new Bitmap(image, 512, 512);
+                }
+                int frame = (int)cycle % 4;
+                float y = groundY - HeapAt(Math.Max(0, Math.Min(W - 1, x))) - size * (frame < 2 ? .81f : .79f);
+                int key = frame + (reverse ? 4 : 0);
+                var pose = skiFrames[i, key];
+                if (pose == null)
+                {
+                    int side = Math.Max(1, (int)Math.Round(size));
+                    pose = skiFrames[i, key] = new Bitmap(side, side, PixelFormat.Format32bppPArgb);
+                    using (var target = Graphics.FromImage(pose))
+                    {
+                        target.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        target.DrawImage(skiSheets[i], new Rectangle(0, 0, side, side),
+                            frame % 2 * 256, frame / 2 * 256, 256, 256, GraphicsUnit.Pixel);
+                    }
+                    if (reverse) pose.RotateFlip(RotateFlipType.RotateNoneFlipX);
+                }
+                int left = (int)Math.Round(x - size / 2), top = (int)Math.Round(y);
+                Mark(left, top, pose.Width, pose.Height);
+                g.DrawImageUnscaled(pose, left, top);
+            }
         }
 
         void DrawNisse(Nisse n)

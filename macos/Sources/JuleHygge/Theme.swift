@@ -135,7 +135,7 @@ enum Carnival: Int, CaseIterable {
 enum Theme: Int {
     case jul = 0, efteraar = 1, muertos = 2, halloween = 3, nytaar = 4, karneval = 5
 
-    static let names = ["Jul", "Efterår", "De dødes dag", "Halloween", "Nytår", "Karneval"]
+    static let names = ["Jul", "Efterår", "De dødes dag", "Halloween", "Nytår", "Karneval", "Vinter"]
 
     /// Leaves (or petals) instead of snow: fewer and bigger pictures, turning as they fall, in several colours.
     /// Which pictures is `ScreenOverlay.fallImages` (leaves in autumn, marigold petals for the dead).

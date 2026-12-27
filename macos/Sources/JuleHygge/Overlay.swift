@@ -375,6 +375,61 @@ final class ScreenOverlay {
     var snowmanSprite: Sprite!
     private var sparkPool: DotPool!
     private let groundFill = CAShapeLayer(), groundLine = CAShapeLayer()
+    private static let skiFrames: [[CGImage?]] = (0..<4).map { i in
+        guard let url = Bundle.main.url(forResource: "skier\(i)", withExtension: "png"),
+              let image = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else { return Array(repeating: nil, count: 4) }
+        let w = image.width / 2, h = image.height / 2
+        return (0..<4).map { j in
+            image.cropping(to: CGRect(x: j % 2 * w, y: j / 2 * h, width: w, height: h))
+        }
+    }
+    private var skiers: [CALayer] = []
+    private static let skiSlots = [
+        [0, 1, 2, 3], [2, 0, 3, 1], [1, 3, 2, 0], [3, 1, 0, 2],
+        [1, 0, 2, 3], [0, 3, 1, 2], [3, 2, 0, 1], [2, 1, 3, 0]
+    ]
+    private lazy var skiRow: (left: F, right: F, scale: F) = {
+        let row = isVirtual ? [self] : c.screenRow(from: self)
+        return (row.map { $0.screenBounds.minX }.min()!, row.map { $0.screenBounds.maxX }.max()!,
+                row.map { $0.S }.max()!)
+    }()
+
+    private func renderSkiers() {
+        guard c.winter && cfg.skiers else {
+            for layer in skiers { layer.isHidden = true }
+            return
+        }
+        if skiers.isEmpty {
+            for _ in 0..<4 {
+                let layer = CALayer()
+                nisseLayer.addSublayer(layer)
+                skiers.append(layer)
+            }
+        }
+        let length = Double((skiRow.right - skiRow.left) / skiRow.scale) + 960
+        let distance = c.time * 118 + 620
+        let pass = Int(distance / length)
+        let reverse = pass % 2 == 1
+        let slots = Self.skiSlots[pass % Self.skiSlots.count]
+        for (i, layer) in skiers.enumerated() {
+            let size = F([92, 66, 57, 88][i]) * S
+            let cycle = c.time * [3.65, 4.93, 5.57, 4.12][i] + Double(i) * 1.37
+            let glide = 24 * sin(cycle * 0.21) + 2 * sin(cycle * Double.pi)
+            let gap = [0.0, 158, 304, 480][slots[i]]
+            let offset = F(distance.truncatingRemainder(dividingBy: length) + glide - 90 - gap) * skiRow.scale
+            let x = (reverse ? skiRow.right - offset : skiRow.left + offset) - screenBounds.minX
+            layer.isHidden = x < -size || x > W + size
+            if layer.isHidden { continue }
+            let frame = Int(cycle) % 4
+            let y = groundY - heapAt(max(0, min(W - 1, x))) - size * (frame < 2 ? 0.81 : 0.79)
+            layer.contents = Self.skiFrames[i][frame]
+            layer.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+            layer.position = CGPoint(x: x, y: H - y - size / 2)
+            layer.setAffineTransform(CGAffineTransform(scaleX: reverse ? -1 : 1, y: 1))
+        }
+    }
+
     let nisseLayer = CALayer()
     /// Santa's gifts on and over this screen (Gifts.swift): a layer each for the box and its parachute.
     let giftLayer = CALayer()
@@ -683,6 +738,7 @@ final class ScreenOverlay {
         refreshWindowLights()
         renderLedges()
         renderGifts()
+        renderSkiers()
         renderNisser()
         renderPlow()
         renderSnow()
@@ -1403,7 +1459,8 @@ final class ScreenOverlay {
         snowmanPos = CGPoint(x: screenBounds.minX + x, y: screenBounds.minY + y)
         // (New Year's clock shows the time: drawn again when its hands have moved)
         let key = "\(c.snowmanStage) \(Int(y))" + (c.theme == .nytaar ? " " + clockKey : "")
-        let r = CGRect(x: x - 62 * S, y: y - 135 * S, width: 124 * S, height: 142 * S)
+        let half: F = c.theme == .nytaar ? 123 : 62
+        let r = CGRect(x: x - half * S, y: y - 135 * S, width: 2 * half * S, height: 142 * S)
         snowmanSprite.place(r, redraw: key != snowmanKey)
         snowmanKey = key
     }
@@ -1637,7 +1694,7 @@ final class ScreenOverlay {
         g.translateBy(x: x, y: y)
         g.scaleBy(x: S, y: S)
         if c.theme == .muertos { drawOfrenda(g, stage) } else if c.theme == .halloween { drawPumpkins(g, stage) }
-        else if c.theme == .nytaar { drawPartyClock(g, stage) } else if c.theme == .karneval { drawFloat(g, stage) }
+        else if c.theme == .nytaar { drawPartyClock(g, stage); drawClockSign(g) } else if c.theme == .karneval { drawFloat(g, stage) }
         else { drawScarecrow(g, stage) }
     }
 
@@ -2005,7 +2062,7 @@ final class ScreenOverlay {
             else if R() < 0.7 { nisseOffset += nisseOffset > 0 ? -1 : 1 }
             else { nisseOffset = max(-2, min(2, nisseOffset + (nisseOffset > 0 ? 1 : -1))) }
         }
-        let nisserOn = cfg.nisser && c.theme.hasNisser
+        let nisserOn = !c.winter && cfg.nisser && c.theme.hasNisser
         // a lent or borrowed place is forgotten when there is no neighbour any more (or no nisser)
         if !nisserOn || (c.neighbor(of: self, dir: -1) == nil && c.neighbor(of: self, dir: 1) == nil) { nisseBalance = 0 }
         let target = nisserOn ? max(1, max(1, cfg.nisseCount + nisseOffset) + nisseBalance) : 0
@@ -2870,7 +2927,7 @@ final class ScreenOverlay {
     // The wire, sockets and dimmed bulbs are drawn once. Each bulb's bright version (glow, colour, shine)
     // is a separate layer whose opacity twinkles via a Core Animation loop, so the twinkle costs no CPU.
     private func renderLightsLayer() {
-        guard cfg.lights && c.theme.hasLights else { lightsSprite.hide(); lightsLayer.isHidden = true; return }
+        guard !c.winter && cfg.lights && c.theme.hasLights else { lightsSprite.hide(); lightsLayer.isHidden = true; return }
         if !bulbsBuilt { buildBulbs(); buildSwaySlices(); bulbsBuilt = true }
         lightsLayer.isHidden = false
         swayLights()

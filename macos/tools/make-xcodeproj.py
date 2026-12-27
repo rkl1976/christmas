@@ -83,6 +83,10 @@ icon_script = ('set -e\\nSRC=\\"$PROJECT_DIR/build/JuleHygge.icns\\"\\n'
                'if [ -f \\"$SRC\\" ]; then cp \\"$SRC\\" \\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/JuleHygge.icns\\"; fi\\n'
                # the one sound file: the recording of geese for the autumn theme (assets/lyd/KILDER.md)
                'cp \\"$PROJECT_DIR/../assets/lyd/gaes-flok.wav\\" \\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/gaes-flok.wav\\"\\n'
+               'cp \\"$PROJECT_DIR/../assets/sprites/skier0.png\\" \\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/skier0.png\\"\\n'
+               'cp \\"$PROJECT_DIR/../assets/sprites/skier1.png\\" \\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/skier1.png\\"\\n'
+               'cp \\"$PROJECT_DIR/../assets/sprites/skier2.png\\" \\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/skier2.png\\"\\n'
+               'cp \\"$PROJECT_DIR/../assets/sprites/skier3.png\\" \\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/skier3.png\\"\\n'
                # the brass band of the Rhineland carnival and the times of its beats (assets/lyd/KILDER.md)
                'cp \\"$PROJECT_DIR/../assets/lyd/hannerl-polka.wav\\" \\"$PROJECT_DIR/../assets/lyd/hannerl-polka.takt\\" \\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\\"\\n'
                # the menu's languages (assets/sprog/README.md)

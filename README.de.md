@@ -4,6 +4,8 @@
 
 Ein kleines Weihnachts-Overlay für Windows, macOS und Linux: Schnee fällt über den Desktop und bleibt auf der Taskleiste und auf deinen Fenstern liegen, der Weihnachtsmann fliegt im Schlitten mit Rentieren (und Rudolph) vorbei, kleine Figuren laufen am unteren Bildschirmrand entlang und tauschen Geschenke, oben hängt eine Lichterkette, Kinder bauen einen Schneemann (den der Schneepflug umfährt), und es gibt einen Adventskalender mit 24 Türchen.
 
+**Winter and New Year** - Christmas switches to New Year on 27 December. The menu counts down the days to New Year's Eve, then the time to midnight. At 01:00 on 1 January, after the fireworks, Winter brings snow, a snowplow, children playing and four cross-country skiers. The skiers cross adjacent screens together, changing direction and order on each pass. You can turn them off separately. Christmas returns on 1 December. A manual choice lasts until the next seasonal change. Other themes stay selected.
+
 ![Der Weihnachtsmann fliegt im Schneesturm über den Bildschirm, und der Schneepflug räumt die Taskleiste](docs/media/julehygge.gif)
 
 | Schnee auf Fenstern, Figuren, Schneemann und Lichter | Adventskalender |

@@ -30,7 +30,7 @@ namespace JuleHygge
                 var hill = new PointF[n];
                 Array.Copy(pts, hill, n);
                 using (var b = new SolidBrush(skin.Pile)) g.FillPolygon(b, hill);
-                if (theme == 0)
+                if (theme == 0 || theme == 6)
                 {
                     // snow: soft flakes of every size, and a star or two
                     for (int i = 0; i < 26; i++)
@@ -51,7 +51,7 @@ namespace JuleHygge
                         }
                 }
             }
-            if (theme == 0) return bmp;
+            if (theme == 0 || theme == 6) return bmp;
 
             // (which pictures fall follows the theme that is on, see LeafSprite: set for this picture and put back)
             bool petals = Petals, confetti = Confetti;

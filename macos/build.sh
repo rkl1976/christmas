@@ -24,6 +24,10 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/JuleHygge.icns"
 # The sound files (see assets/lyd/KILDER.md): the geese of the autumn theme, and the brass band of the Rhineland
 # carnival with the times of its beats.
 cp ../assets/lyd/gaes-flok.wav "$APP/Contents/Resources/gaes-flok.wav"
+cp ../assets/sprites/skier0.png "$APP/Contents/Resources/skier0.png"
+cp ../assets/sprites/skier1.png "$APP/Contents/Resources/skier1.png"
+cp ../assets/sprites/skier2.png "$APP/Contents/Resources/skier2.png"
+cp ../assets/sprites/skier3.png "$APP/Contents/Resources/skier3.png"
 cp ../assets/lyd/hannerl-polka.wav ../assets/lyd/hannerl-polka.takt "$APP/Contents/Resources/"
 # The menu's languages (assets/sprog/README.md): every file there goes along.
 mkdir -p "$APP/Contents/Resources/sprog"

@@ -179,7 +179,7 @@ impl ksni::Tray for AppTray {
         let rhein = folk::carnival_chosen(c.carnival) == folk::CARNIVAL_RHEIN;
         // (which of a pair of carnival texts: Rio's or the Rhineland's)
         let form = usize::from(rhein);
-        let christmas = !autumn && !muertos && !halloween && !nytaar && !karneval;
+        let christmas = c.theme == 0;
         let leafy = autumn || halloween;
         if christmas {
             items.push(item(text::MENU_CALENDAR, || TrayMsg::Calendar));
@@ -190,7 +190,7 @@ impl ksni::Tray for AppTray {
             items.push(MenuItem::Separator);
         }
 
-        items.push(choice(text::MENU_THEME, &text::THEMES, &[0, 1, 2, 3, 4, 5], c.theme, |s| &mut s.theme));
+        items.push(choice(text::MENU_THEME, &text::THEMES, &[0, 1, 2, 3, 4, 5, 6], c.theme, |s| &mut s.theme));
         let snow = if muertos {
             text::MENU_PETALS
         } else if karneval {
@@ -270,8 +270,10 @@ impl ksni::Tray for AppTray {
         } else {
             (text::MENU_SANTA, text::MENU_SEND_SANTA)
         };
-        items.push(toggle(santa.into(), c.santa, |s| &mut s.santa));
-        items.push(item(send, || TrayMsg::Santa));
+        if c.theme != 6 {
+            items.push(toggle(santa.into(), c.santa, |s| &mut s.santa));
+            items.push(item(send, || TrayMsg::Santa));
+        }
         items.push(MenuItem::Separator);
 
         let (plow, send) = if muertos {
@@ -287,6 +289,9 @@ impl ksni::Tray for AppTray {
         } else {
             (text::MENU_PLOW, text::MENU_SEND_PLOW)
         };
+        if c.theme == 6 {
+            items.push(toggle("Langrendsløbere".into(), c.skiers, |s| &mut s.skiers));
+        }
         items.push(toggle(plow.into(), c.plow, |s| &mut s.plow));
         items.push(item(send, || TrayMsg::Plow));
         items.push(MenuItem::Separator);
@@ -324,10 +329,12 @@ impl ksni::Tray for AppTray {
             let folk = folk::chosen(c.folk).index();
             (text::MENU_WALKERS[folk], text::MENU_WALKER_COUNT[folk])
         };
-        items.push(toggle(elves.into(), c.elves, |s| &mut s.elves));
-        let counts: Vec<String> = ELF_COUNTS.iter().map(|n| n.to_string()).collect();
-        let counts: Vec<&str> = counts.iter().map(|s| s.as_str()).collect();
-        items.push(choice(elf_count, &counts, &ELF_COUNTS, c.elf_count, |s| &mut s.elf_count));
+        if c.theme != 6 {
+            items.push(toggle(elves.into(), c.elves, |s| &mut s.elves));
+            let counts: Vec<String> = ELF_COUNTS.iter().map(|n| n.to_string()).collect();
+            let counts: Vec<&str> = counts.iter().map(|s| s.as_str()).collect();
+            items.push(choice(elf_count, &counts, &ELF_COUNTS, c.elf_count, |s| &mut s.elf_count));
+        }
         // Nisser or elves: automatic follows the language and region; the other two are for when that is wrong.
         // (in autumn animals walk here, and on the Day of the Dead calacas, so there is nothing to choose)
         if christmas {
@@ -371,7 +378,9 @@ impl ksni::Tray for AppTray {
         } else {
             text::MENU_LIGHTS
         };
-        items.push(toggle(lights.into(), c.lights, |s| &mut s.lights));
+        if c.theme != 6 {
+            items.push(toggle(lights.into(), c.lights, |s| &mut s.lights));
+        }
         items.push(toggle(text::MENU_ALL_SCREENS.into(), c.all_screens, |s| &mut s.all_screens));
         items.push(toggle(text::MENU_PAUSE_FULLSCREEN.into(), c.pause_fullscreen, |s| &mut s.pause_fullscreen));
         items.push(

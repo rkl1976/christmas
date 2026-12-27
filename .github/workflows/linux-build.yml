@@ -102,6 +102,8 @@ jobs:
 
       - name: Smoke test under Xvfb
         run: |
+          # Keep each fixture's chosen theme independent of the runner's calendar.
+          export JULE_DATE=2026-03-15
           export JULE_DEBUG=1 JULE_SETTINGS="$RUNNER_TEMP/test.ini" XDG_RUNTIME_DIR="$RUNNER_TEMP/run"
           mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
           set +e

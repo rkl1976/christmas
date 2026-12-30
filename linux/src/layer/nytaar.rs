@@ -14,6 +14,16 @@ use super::muertos::{bezier, c, fill_with, flat, glow, round, shade};
 use super::{Layer, SceneState, LEAF_PX};
 use crate::x11::Res;
 
+#[inline]
+fn add_light(pixel: &mut u32, rgb: u32, a: u32) {
+    let src = (a << 24) | (((rgb & 0xff00ff) * a >> 8) & 0xff00ff) | (((rgb & 0xff00) * a >> 8) & 0xff00);
+    let dst = *pixel;
+    let low = (dst & 0x7f7f7f7f) + (src & 0x7f7f7f7f);
+    let high = (dst ^ src) & 0x80808080;
+    let carry = ((dst & src) | (low & high)) & 0x80808080;
+    *pixel = (low ^ high) | carry | (carry - (carry >> 7));
+}
+
 /// New Year's confetti and streamers: gold and silver, and a few strong colours.
 pub(crate) const CONFETTI: [Argb; 7] = [
     rgb(240, 196, 64),
@@ -733,48 +743,62 @@ impl Layer {
                 glow(cr, ((255.0 * (-5.4 * p.age).exp()) as u8, 255, 231, 173), x as f64, y as f64, (98.0 + 190.0 * p.age as f64) * p.scale as f64);
             }
         }
-        for e in st.embers {
-            let (x, y) = (e.x - ox, e.y - oy);
-            if let (Some(points), Some(colour)) = (e.trail(), e.colour) {
-                let (mut l, mut t, mut r, mut b) = (x, y, x, y);
-                for (dx, dy) in points {
-                    l = l.min(x - dx);
-                    t = t.min(y - dy);
-                    r = r.max(x - dx);
-                    b = b.max(y - dy);
-                }
-                let pad = 4.0 * e.size + 2.0;
-                if r < -pad || b < -pad || l > w + pad || t > h + pad { continue; }
-                self.mark(l - pad, t - pad, r - l + 2.0 * pad, b - t + 2.0 * pad);
-                let cr = &self.canvas.cr;
+        let has_trails = st.embers.iter().any(|e| e.has_trail());
+        if has_trails {
+            // Composite the dense trails in one pass. Thousands of separate Cairo
+            // strokes and dirty rectangles can stall the entire simulation.
+            self.canvas.surface.flush();
+            self.mark(0.0, 0.0, w, h);
+            let pixels = &mut self.canvas.pixels[..];
+            for e in st.embers {
+                let Some(points) = e.trail() else { continue };
+                let (x, y) = (e.x - ox, e.y - oy);
+                if x.max(x - points[12].0) < -32.0 || x.min(x - points[12].0) > w + 32.0 { continue; }
                 let age = e.max - e.life;
                 let pearl = e.max < 1.1;
+                let blue = e.colour == Some(3);
                 let mut fade = (e.life / if pearl { 0.35 } else { 1.45 }).min(1.0);
-                if colour == 3 { fade *= (0.2 + age * 0.55).min(1.0); }
+                if blue { fade *= (0.2 + age * 0.55).min(1.0); }
                 let phase = e.max * 37.0 + e.size * 11.0;
-                cr.set_operator(cairo::Operator::Add);
-                for band in 0..4 {
-                    let part = &points[band * 3..=band * 3 + 3];
-                    cr.move_to((x - part[0].0) as f64, (y - part[0].1) as f64);
-                    for &(dx, dy) in &part[1..] {
-                        cr.line_to((x - dx) as f64, (y - dy) as f64);
+                for (i, pair) in points.windows(2).enumerate() {
+                    let f = i as f32 / 12.0;
+                    let energy = 0.91 + 0.09 * (phase + (age - f) * 17.0).sin();
+                    let a = (255.0 * fade * energy * (1.0 - f * 0.82)) as u32;
+                    let rgb = if blue { 0x3e7eff } else if pearl || i < 3 { 0xfffae5 }
+                              else if i >= 9 { 0xfe9c3b } else { 0xffd584 };
+                    let (dx, dy) = (pair[0].0 - pair[1].0, pair[0].1 - pair[1].1);
+                    let n = dx.abs().max(dy.abs()).ceil() as i32;
+                    for k in 0..n {
+                        let t = k as f32 / n as f32;
+                        let px = x - pair[0].0 + dx * t;
+                        let py = y - pair[0].1 + dy * t;
+                        if px < 1.0 || py < 1.0 || px >= w - 2.0 || py >= h - 2.0 { continue; }
+                        let at = py as usize * w as usize + px as usize;
+                        let (stride, frac) = if dx.abs() >= dy.abs() { (w as usize, py.fract()) } else { (1, px.fract()) };
+                        let split = (frac * a as f32) as u32;
+                        add_light(&mut pixels[at], rgb, a);
+                        add_light(&mut pixels[at + stride], rgb, split);
+                        add_light(&mut pixels[at - stride], rgb, a - split);
                     }
-                    let f = band as f32;
-                    let energy = 0.91 + 0.09 * (phase + (age - 0.25 * f) * 17.0).sin();
-                    let a = (255.0 * fade * energy * (1.0 - f * 0.205)) as u8;
-                    let tint = if colour == 3 { (a, 62, 126, 255) }
-                        else if pearl || band == 0 { (a, 255, 250, 229) }
-                        else if band == 3 { (a, 254, 156, 59) }
-                        else { (a, 255, 213, 132) };
-                    stroke(cr, tint, (e.size * (1.19 - f * 0.21)).max(0.67) as f64, LineCap::Round);
                 }
-                let radius = e.size as f64;
-                let halo = if colour == 3 { (62, 126, 255) } else { (255, 194, 109) };
-                glow(cr, ((130.0 * fade) as u8, halo.0, halo.1, halo.2), x as f64, y as f64, 4.0 * radius);
-                fill_ellipse(cr, ((255.0 * fade) as u8, 255, 250, 229), x as f64 - radius, y as f64 - radius, 2.0 * radius, 2.0 * radius);
-                cr.set_operator(cairo::Operator::Over);
-                continue;
+                let radius = e.size * 4.0;
+                for py in ((y - radius) as i32).max(0)..((y + radius) as i32).min(h as i32) {
+                    for px in ((x - radius) as i32).max(0)..((x + radius) as i32).min(w as i32) {
+                        let dx = px as f32 - x;
+                        let dy = py as f32 - y;
+                        let d = (dx * dx + dy * dy) / (radius * radius);
+                        if d >= 1.0 { continue; }
+                        let rgb = if d < 0.06 { 0xfffae5 } else if blue { 0x3e7eff } else { 0xffc26d };
+                        let a = if d < 0.06 { 255.0 } else { 85.0 * (1.0 - d) * (1.0 - d) };
+                        add_light(&mut pixels[py as usize * w as usize + px as usize], rgb, (a * fade) as u32);
+                    }
+                }
             }
+            self.canvas.surface.mark_dirty();
+        }
+        for e in st.embers {
+            if e.has_trail() { continue; }
+            let (x, y) = (e.x - ox, e.y - oy);
             let pad = (e.size * 5.0).max(20.0);
             if x < -pad || y < -pad || x > w + pad || y > h + pad { continue; }
             let life = if e.holds { (e.life / 0.3).min(1.0) } else { e.life / e.max };

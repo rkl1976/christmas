@@ -39,6 +39,8 @@ pub struct Ember {
 }
 
 impl Ember {
+    pub fn has_trail(&self) -> bool { self.burn > 0.0 }
+
     pub fn trail(&self) -> Option<[(f32, f32); 13]> {
         if self.burn == 0.0 { return None; }
         let dt = (self.max - self.life).min(1.92 * self.burn) / 12.0;

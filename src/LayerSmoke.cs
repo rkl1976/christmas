@@ -47,7 +47,7 @@ namespace JuleHygge
         {
             byte[] noise = SmokeField.Density;
             // Smoke has no pixel-sized details. Resolve overlapping plumes once on a coarse grid.
-            int columns = (W + 3) / 4, rows = (H + 3) / 4;
+            int columns = (W + 7) / 8, rows = (H + 7) / 8;
             if (haze == null || haze.Length != columns * rows) haze = new uint[columns * rows];
             else Array.Clear(haze, 0, haze.Length);
             fixed (uint* field = haze)
@@ -75,19 +75,19 @@ namespace JuleHygge
                     uint red = (uint)(170 + 85 * illumination), green = (uint)(174 + 58 * illumination);
                     uint blue = (uint)(187 + 4 * illumination);
                     uint rb = (red << 16) | blue;
-                    int x0 = Math.Max(0, (int)(x - width) / 4), x1 = Math.Min(columns, (int)(x + width) / 4);
-                    int y0 = Math.Max(0, (int)(y - height) / 4), y1 = Math.Min(rows, (int)(y + height) / 4);
+                    int x0 = Math.Max(0, (int)(x - width) / 8), x1 = Math.Min(columns, (int)(x + width) / 8);
+                    int y0 = Math.Max(0, (int)(y - height) / 8), y1 = Math.Min(rows, (int)(y + height) / 8);
                     float invX = 1 / width, invY = 1 / height;
                     float offset = phase * 41 + age * 3;
                     for (int j = y0; j < y1; j++)
                     {
                         uint* row = field + j * columns;
-                        float fy = (4 * j + 2 - y) * invY, falloff = 1 - fy * fy;
+                        float fy = (8 * j + 4 - y) * invY, falloff = 1 - fy * fy;
                         int v = ((int)(512 + fy * 89 + offset) & 255) << 8;
                         int curl = noise[v + ((int)offset & 255)] / 22;
                         for (int i = x0; i < x1; i++)
                         {
-                            float fx = (4 * i + 2 - x) * invX, density = falloff - fx * fx;
+                            float fx = (8 * i + 4 - x) * invX, density = falloff - fx * fx;
                             if (density <= 0) continue;
                             int u = (int)(512 + fx * 110 + offset + curl) & 255;
                             uint a = (uint)(noise[v + u] * density * density * opacity);
@@ -102,17 +102,44 @@ namespace JuleHygge
                         FireGlow(x, y, (24 + age * 45) * s, (int)(245 * flash), 0xfff9ed);
                     }
                 }
+                // Scatter light around moving stars in the same field as the smoke.
+                // Nearby trails share a halo while retaining sharp full-resolution cores.
+                foreach (var star in c.Sparks)
+                {
+                    if (!star.Comet || star.Gold) continue;
+                    float x = (star.X - ox) * .125f, y = (star.Y - oy) * .125f;
+                    float radius = 2 + star.Size * 1.55f;
+                    float intensity = (star.Pearl ? 56 : 33) * Math.Min(1, star.Life / (star.Pearl ? .4f : 1.4f));
+                    float inv = 1 / (radius * radius);
+                    uint[] tint = Ink[star.Colour == 2 && !star.Pearl ? 1 : star.Colour];
+                    int left = Math.Max(0, (int)(x - radius)), right = Math.Min(columns, (int)(x + radius + 1));
+                    int bottom = Math.Min(rows, (int)(y + radius + 1));
+                    for (int j = Math.Max(0, (int)(y - radius)); j < bottom; j++)
+                    {
+                        float dy = j + .5f - y, baseLight = 1 - dy * dy * inv;
+                        uint* row = field + j * columns;
+                        for (int i = left; i < right; i++)
+                        {
+                            float dx = i + .5f - x, v = baseLight - dx * dx * inv;
+                            if (v > 0) AddFire(row + i, tint[(int)(intensity * v * v)]);
+                        }
+                    }
+                }
                 for (int j = 0; j < rows; j++)
                 for (int i = 0; i < columns; i++)
                 {
                     uint value = field[j * columns + i];
                     if (value == 0) continue;
-                    int right = Math.Min(W, 4 * i + 4);
-                    int bottom = Math.Min(H, 4 * j + 4);
-                    for (int y = j * 4; y < bottom; y++)
+                    int right = Math.Min(W, 8 * i + 8);
+                    int bottom = Math.Min(H, 8 * j + 8);
+                    for (int y = j * 8; y < bottom; y++)
                     {
                         uint* line = (uint*)pixels + y * W;
-                        for (int x = i * 4; x < right; x++) Light(line + x, value);
+                        for (int x = i * 8; x < right; x++)
+                        {
+                            if (line[x] == 0) line[x] = value;
+                            else AddFire(line + x, value);
+                        }
                     }
                 }
             }

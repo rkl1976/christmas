@@ -8,10 +8,10 @@ namespace JuleHygge
         // RGB colours, premultiplied at draw time. A warm outer plume, a white-hot centre and cool inner stars.
         static readonly uint[] FireColours = { 0xffad52, 0xffda92, 0xfffbea, 0xff5545, 0x3676ff };
 
-        unsafe void FireGlow(float x, float y, float radius, int light, uint colour)
+        unsafe void FireGlow(float x, float y, float radius, int light, uint colour, int first = 0, int end = int.MaxValue)
         {
             if (light <= 0) return;
-            int left = Math.Max(0, (int)(x - radius)), right = Math.Min(W - 1, (int)(x + radius));
+            int left = Math.Max(first, (int)(x - radius)), right = Math.Min(Math.Min(end, W) - 1, (int)(x + radius));
             int top = Math.Max(0, (int)(y - radius)), bottom = Math.Min(H - 1, (int)(y + radius));
             float inv = 1 / (radius * radius);
             for (int j = top; j <= bottom; j++)
@@ -58,10 +58,22 @@ namespace JuleHygge
             *pixel = src + (rb | ag);
         }
 
-        unsafe void Filament(float x, float y, float dx, float dy, int colour, int light)
+        // Saturated addition per channel, including alpha for the premultiplied overlay.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        static unsafe void AddFire(uint* pixel, uint src)
+        {
+            uint dst = *pixel;
+            if (dst == 0) { *pixel = src; return; }
+            uint low = (dst & 0x7f7f7f7f) + (src & 0x7f7f7f7f);
+            uint high = (dst ^ src) & 0x80808080;
+            uint carry = ((dst & src) | (low & high)) & 0x80808080;
+            *pixel = (low ^ high) | carry | (carry - (carry >> 7));
+        }
+
+        unsafe void Filament(float x, float y, float dx, float dy, int colour, int light, int first = 0, int end = int.MaxValue)
         {
             int steps = (int)Math.Max(Math.Abs(dx), Math.Abs(dy));
-            if (steps < 1 || light < 2) return;
+            if (steps < 1 || light < 2 || Math.Max(x, x + dx) < first - 2 || Math.Min(x, x + dx) > end + 2f) return;
             uint[] ink = Ink[colour];
             bool flat = Math.Abs(dx) >= Math.Abs(dy);
             int stride = flat ? W : 1;
@@ -72,9 +84,20 @@ namespace JuleHygge
                 uint* q = (uint*)pixels + (int)y * W + (int)x;
                 float f = flat ? y : x;
                 int split = (int)((f - (int)f) * light);
-                Light(q, ink[light]);
-                Light(q + stride, ink[split]);
-                Light(q - stride, ink[light - split]);
+                int column = (int)x;
+                if (column > first && column < end - 1)
+                {
+                    AddFire(q, ink[light]);
+                    AddFire(q + stride, ink[split]);
+                    AddFire(q - stride, ink[light - split]);
+                }
+                else
+                {
+                    int offset = flat ? 0 : 1;
+                    if (column >= first && column < end) AddFire(q, ink[light]);
+                    if (column + offset >= first && column + offset < end) AddFire(q + stride, ink[split]);
+                    if (column - offset >= first && column - offset < end) AddFire(q - stride, ink[light - split]);
+                }
             }
         }
 
@@ -94,13 +117,18 @@ namespace JuleHygge
 
         void DrawFireworkTrails(float ox, float oy)
         {
-            bool started = c.Plumes.Count > 0;
-            if (started)
-            {
-                g.Flush(FlushIntention.Sync);
-                Mark(0, 0, W, H);
-                DrawSmoke(ox, oy);
-            }
+            if (c.Plumes.Count == 0 && !c.Sparks.Exists(sp => sp.Comet)) return;
+            g.Flush(FlushIntention.Sync);
+            Mark(0, 0, W, H);
+            if (c.Plumes.Count > 0) DrawSmoke(ox, oy);
+            // Each worker owns disjoint pixel columns. Join before GDI resumes.
+            if (c.Sparks.Count >= 400 && Environment.ProcessorCount >= 4)
+                System.Threading.Tasks.Parallel.For(0, 4, i => DrawStars(ox, oy, W * i / 4, W * (i + 1) / 4));
+            else DrawStars(ox, oy, 0, W);
+        }
+
+        void DrawStars(float ox, float oy, int first, int end)
+        {
             foreach (var sp in c.Sparks)
             {
                 if (!sp.Comet) continue;
@@ -112,16 +140,10 @@ namespace JuleHygge
                 float reach = tail == 0 ? 0 : (factor - 1) / sp.Drag;
                 float dx = sp.VX * reach, dy = sp.VY * reach;
                 float bend = sp.Gold ? 0 : sp.Gravity / sp.Drag * (reach - tail);
-                float pad = 3 * size + 8 * S;
+                float pad = 5 * size + 12 * S;
                 float l = Math.Min(x, x - dx) - pad, r = Math.Max(x, x - dx) + pad;
                 float t = Math.Min(y, y - dy) - pad, b = Math.Max(y, y - dy) + bend + pad;
-                if (r < 0 || b < 0 || l >= W || t >= H) continue;
-                if (!started)
-                {
-                    g.Flush(FlushIntention.Sync);
-                    Mark(0, 0, W, H);
-                    started = true;
-                }
+                if (r < first || b < 0 || l >= end || t >= H) continue;
                 float fade = Math.Min(1, sp.Life / (sp.Gold ? sp.Max : 1.45f));
                 bool blue = sp.Colour == 4;
                 if (sp.Pearl) fade = Math.Min(1, sp.Life / .35f);
@@ -158,28 +180,26 @@ namespace JuleHygge
                             else if (f > .46f) tint = 1;
                         }
                         float flicker = .88f + .12f * FlameSin((age - j * dt) * frequency + sp.Drift);
-                        float energy = power * (1 - .9f * f * f) * flicker;
-                        Filament(lastX, lastY, tx - lastX, ty - lastY, tint, (int)energy);
+                        float energy = Math.Min(255, power * (1.32f - f * f) * flicker);
+                        Filament(lastX, lastY, tx - lastX, ty - lastY, tint, (int)energy, first, end);
                         // Flecks of burning metal cool behind the star and break the perfect line.
                         if (j == 4 && sp.Burn > .76f)
                         {
                             float glint = (float)Math.Sin(age * 19 + sp.Drift * 11);
                             if (glint > 0)
-                                FireGlow(tx + curl, ty + size * 2, size * 1.45f, (int)(210 * glint * fade), 0xffdfa0);
+                                FireGlow(tx + curl, ty + size * 2, size * 1.45f, (int)(210 * glint * fade), 0xffdfa0, first, end);
                         }
                         lastX = tx; lastY = ty;
                     }
                 }
                 else
                 {
-                    Filament(x, y, -sp.VX * .033f, -sp.VY * .033f, 0, (int)(175 * fade));
+                    Filament(x, y, -sp.VX * .033f, -sp.VY * .033f, 0, (int)(175 * fade), first, end);
                 }
-                if (blue || sp.Pearl)
-                    FireGlow(x, y, size * (blue ? 5 : 4), (int)(66 * fade), colour);
-                FireGlow(x, y, size * 3.25f, (int)(100 * fade), colour);
-                FireGlow(x, y, size * 1.55f, (int)(245 * fade), colour);
+                FireGlow(x, y, size * 2.85f, (int)(166 * fade), colour, first, end);
+                FireGlow(x, y, size * 1.55f, (int)(245 * fade), colour, first, end);
                 if (sp.Gold || sp.Colour < 3)
-                    FireGlow(x, y, size * .72f, (int)(224 * fade), 0xfff9e9u);
+                    FireGlow(x, y, size * .72f, (int)(224 * fade), 0xfff9e9u, first, end);
             }
         }
     }

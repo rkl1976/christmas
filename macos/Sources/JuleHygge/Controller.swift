@@ -348,6 +348,34 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         RunLoop.main.add(t, forMode: .common)
     }
 
+    /// Advance the real show at a fixed timestep, independent of PNG encoding speed.
+    func exportFireworks(to dir: String) throws {
+        let out = URL(fileURLWithPath: dir, isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let v = ScreenOverlay(virtualFor: self, width: 1920, height: 1080)
+        let dt: F = 1.0 / 30
+        launchVolley(on: v, seconds: 11, grand: true)
+        var peak = 0
+        for frame in 0..<330 {
+            try autoreleasepool {
+                time += Double(dt)
+                updateVolley(dt)
+                updateSparks(dt)
+                peak = max(peak, sparks.filter { $0.comet }.count)
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                v.frame(dt)
+                CATransaction.commit()
+                guard let img = v.renderSceneImage(background: C(10, 16, 30)),
+                      let png = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])
+                else { throw CocoaError(.fileWriteUnknown) }
+                try png.write(to: out.appendingPathComponent(String(format: "%04d.png", frame)))
+            }
+        }
+        print("Peak comet count: \(peak)")
+        guard peak > 100 else { throw CocoaError(.fileReadCorruptFile) }
+    }
+
     /// Test aid (--kamera-scene-test=DIR): runs the virtual camera background without a camera and saves it as PNG.
     func testVirtualScene(dir: String) {
         let v = ScreenOverlay(virtualFor: self, width: F(VirtualCamera.width), height: F(VirtualCamera.height))

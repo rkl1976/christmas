@@ -83,7 +83,7 @@ if let a = args.first(where: { $0.hasPrefix("--nissedragt-test=") }) {
     exit(0)
 }
 let isChild = ProcessInfo.processInfo.environment["JULE_SUPERVISOR"] != nil
-let testFlags = ["--nissehue-test", "--vejr-test", "--opdatering-test", "--kamera-replay", "--kamera-scene-test", "--kalender", "--julemand", "--sneplov", "--snapshot", "--effekt", "--skærmskift-test", "--indstillinger"]
+let testFlags = ["--fireworks-preview", "--nissehue-test", "--vejr-test", "--opdatering-test", "--kamera-replay", "--kamera-scene-test", "--kalender", "--julemand", "--sneplov", "--snapshot", "--effekt", "--skærmskift-test", "--indstillinger"]
 let wantsSupervisor = !isChild && ProcessInfo.processInfo.environment["JULE_NO_SUPERVISOR"] == nil
     && !args.dropFirst().contains(where: { a in testFlags.contains(where: { a.hasPrefix($0) }) })
 
@@ -141,6 +141,10 @@ if let icon = AppIcon.image(size: 512, background: true, scale: 1) { app.applica
 
 Controller.migrateAutostart()
 let controller = Controller()
+if let flag = args.first(where: { $0.hasPrefix("--fireworks-preview=") }) {
+    try controller.exportFireworks(to: String(flag.dropFirst("--fireworks-preview=".count)))
+    exit(0)
+}
 Controller.ensureAutostart(controller.cfg)
 CopyRepair.start(controller.cfg)   // other copies lose their login items and are quit (only in the installed app)
 if args.contains("--kalender") { controller.showCalendar() }

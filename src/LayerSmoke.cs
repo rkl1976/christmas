@@ -130,16 +130,19 @@ namespace JuleHygge
                 {
                     uint value = field[j * columns + i];
                     if (value == 0) continue;
+                    ulong pair = value | ((ulong)value << 32);
                     int right = Math.Min(W, 8 * i + 8);
                     int bottom = Math.Min(H, 8 * j + 8);
                     for (int y = j * 8; y < bottom; y++)
                     {
                         uint* line = (uint*)pixels + y * W;
-                        for (int x = i * 8; x < right; x++)
-                        {
-                            if (line[x] == 0) line[x] = value;
-                            else AddFire(line + x, value);
-                        }
+                        int start = i * 8;
+                        // Most of the sky is transparent before smoke is laid down.
+                        ulong* block = (ulong*)(line + start);
+                        if (right - start == 8 && ((W & 1) == 0) &&
+                            (block[0] | block[1] | block[2] | block[3]) == 0)
+                            block[0] = block[1] = block[2] = block[3] = pair;
+                        else for (int x = start; x < right; x++) AddFire(line + x, value);
                     }
                 }
             }

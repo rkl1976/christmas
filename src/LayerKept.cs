@@ -174,6 +174,8 @@ namespace JuleHygge
                 lightsPic = new Picture(W, lh);
                 lightsOn = false;
             }
+            // Keep the existing string steady during a multi-monitor finale.
+            if (lightsOn && c.WideShow) return;
             lightsTimer -= dt;
             if (lightsOn && lightsTimer > 0) return;
             lightsTimer = PS ? 0.25f : 0.1f;   // the twinkle is slow, so 4 updates/s is enough in power-save mode
@@ -393,7 +395,7 @@ namespace JuleHygge
             {
                 float diff = 0;
                 for (int i = 0; i < heap.Length; i++) diff = Math.Max(diff, Math.Abs(heap[i] - heapDrawn[i]));
-                double wait = PlowOnScreen ? 0 : c.Leaves ? 0.5 : diff > 1.5f * S ? 0.1 : 0.2;
+                double wait = PlowOnScreen ? 0 : c.WideShow ? 1.5 : c.Leaves ? 0.5 : diff > 1.5f * S ? 0.1 : 0.2;
                 stale = diff >= 0.3f && c.Time - groundAt >= wait;
             }
             if (!stale) return;

@@ -120,6 +120,11 @@ namespace JuleHygge
             if (c.Plumes.Count == 0 && !c.Sparks.Exists(sp => sp.Comet)) return;
             g.Flush(FlushIntention.Sync);
             Mark(0, 0, W, H);
+            PaintFirePixels(ox, oy);
+        }
+
+        void PaintFirePixels(float ox, float oy)
+        {
             if (c.Plumes.Count > 0) DrawSmoke(ox, oy);
             // Each worker owns disjoint pixel columns. Join before GDI resumes.
             if (c.Sparks.Count >= 400 && Environment.ProcessorCount >= 4)
@@ -135,7 +140,7 @@ namespace JuleHygge
                 float x = sp.X - ox, y = sp.Y - oy;
                 float age = sp.Max - sp.Life;
                 float size = sp.Size;
-                float tail = sp.Gold ? 0 : Math.Min(age, (sp.Pearl ? .68f : 1.68f) * sp.Burn);
+                float tail = sp.Gold ? 0 : Math.Min(age, (sp.Pearl ? .68f : 1.92f) * sp.Burn);
                 float factor = (float)Math.Exp(sp.Drag * tail);
                 float reach = tail == 0 ? 0 : (factor - 1) / sp.Drag;
                 float dx = sp.VX * reach, dy = sp.VY * reach;

@@ -350,8 +350,11 @@ namespace JuleHygge
         // Both passes of the self-check must render the same instant, even across a second boundary.
         DateTime frameClock;
         double frameCountdown;
-        public void Frame(float dt)
+        bool fireReady;
+        int behindFrom;
+        public void Frame(float dt, bool overlap)
         {
+            fireReady = false;
             if (c.Nytaar) { frameClock = c.ClockNow; frameCountdown = c.NewYearLeft; }
             var fs = c.FullscreenRect;
             bool fullscreen = !fs.IsEmpty && fs.Contains(ScreenBounds);
@@ -398,9 +401,34 @@ namespace JuleHygge
             P(2);
 
             // behind the pile
-            int behindFrom = dirty.Count;
+            behindFrom = dirty.Count;
             DrawLedgeExtras();
-            DrawSantaAndSparks();
+            if (overlap)
+            {
+                // Flush on the UI thread. Workers only touch this screen's own DIB.
+                g.Flush(FlushIntention.Sync);
+                Mark(0, 0, W, H);
+                fireReady = true;
+                return;
+            }
+            if (c.Nytaar) DrawFireworkTrails(ScreenBounds.X, ScreenBounds.Y);
+            FinishFrame(dt);
+        }
+
+        public void PaintFireFrame()
+        {
+            if (fireReady) PaintFirePixels(ScreenBounds.X, ScreenBounds.Y);
+        }
+
+        public void FinishFireFrame(float dt)
+        {
+            if (fireReady) FinishFrame(dt);
+        }
+
+        void FinishFrame(float dt)
+        {
+            var cleared = prevDirty;
+            DrawSantaAndSparks(false);
             if (IsPrimary && cfg.Kite && c.Autumn) DrawKite(dt); else kiteSet = false;
             if (IsPrimary && cfg.Snowman) DrawSnowman(); else SnowmanPos = PointF.Empty;
             behindPile.Clear();
@@ -750,8 +778,11 @@ namespace JuleHygge
             uint* buf = (uint*)pixels.ToPointer();
             // (in power-save mode they fade in over the top of the band, as the flakes do)
             float top = Band ? BandTop : -1000f, fadeLen = 90 * S;
+            bool sparse = c.WideShow;
+            int index = 0;
             foreach (var f in flakes)
             {
+                if (sparse && (index++ & 3) != 0) continue;
                 float size = f.R * 2.6f;
                 if (f.Y < -size || f.Y < top) continue;
                 int a = Band ? (int)(f.A * Math.Min(1f, (f.Y - top) / fadeLen)) : f.A;
@@ -1129,10 +1160,10 @@ namespace JuleHygge
             canvas.Save(System.IO.Path.Combine(fireworksOutput, "fireworks-" + shot + ".png"), ImageFormat.Png);
         }
 
-        void DrawSantaAndSparks()
+        void DrawSantaAndSparks(bool includeTrails = true)
         {
             float ox = ScreenBounds.X, oy = ScreenBounds.Y;
-            if (c.Nytaar) DrawFireworkTrails(ox, oy);
+            if (includeTrails && c.Nytaar) DrawFireworkTrails(ox, oy);
             foreach (var sp in c.Sparks)
             {
                 if (sp.Comet) continue;

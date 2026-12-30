@@ -1184,7 +1184,14 @@ final class ScreenOverlay {
             let x = sp.x - ox, y = sp.y - oy
             if x < -20 || y < -20 || x > W + 20 || y > H + 20 { continue }
             let life = sp.star ? min(1, sp.life) : sp.holds ? min(1, sp.life / 0.3) : sp.life / sp.max
-            if sp.colour > 0 {
+            if sp.comet {
+                let age = min(0.82, sp.max - sp.life)
+                let dx = sp.vx * age, dy = (sp.vy - sp.gravity * age * 0.5) * age
+                let length = max(sp.size * 2, hypot(dx, dy))
+                let image = images.burstDots[(sp.colour - 1) % images.burstDots.count]
+                sparkPool.add(image, x: x - dx / 2, y: y - dy / 2, w: length, h: sp.size * 1.9,
+                              opacity: min(1, sp.life / 1.45), rotation: atan2(dy, dx))
+            } else if sp.colour > 0 {
                 // a rocket's spark in its burst's colour
                 sparkPool.add(images.burstDots[(sp.colour - 1) % images.burstDots.count], x: x, y: y, w: sp.size * 2.2, h: sp.size * 2.2, opacity: life)
             } else if sp.star {

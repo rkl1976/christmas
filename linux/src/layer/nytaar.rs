@@ -716,6 +716,16 @@ impl Layer {
             }
             let life = if e.holds { (e.life / 0.3).min(1.0) } else { e.life / e.max };
             let a = (255.0 * life.clamp(0.0, 1.0)) as u8;
+            if let (Some((dx, dy)), Some(i)) = (e.trail(), e.colour) {
+                let r = e.size + 2.0;
+                self.mark(x.min(x - dx) - r, y.min(y - dy) - r, dx.abs() + 2.0 * r, dy.abs() + 2.0 * r);
+                let cr = &self.canvas.cr;
+                let col = CONFETTI[i % CONFETTI.len()];
+                cr.move_to((x - dx) as f64, (y - dy) as f64);
+                cr.line_to(x as f64, y as f64);
+                let alpha = (255.0 * (e.life / 1.45).min(1.0)) as u8;
+                stroke(cr, (alpha, col.1, col.2, col.3), (e.size * 0.65).max(1.0) as f64, LineCap::Round);
+            }
             let r = e.size * 1.1;
             self.mark(x - r, y - r, 2.0 * r, 2.0 * r);
             let cr = &self.canvas.cr;

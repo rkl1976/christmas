@@ -93,7 +93,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     static let nytaarTitles: [String: String] = [
         "Snevejr": "Konfetti", "Snemængde": "Mængde af konfetti", "Let sne": "Lidt konfetti", "Snestorm": "Konfettistorm",
         "Sne i bunden af skærmen": "Konfetti i bunden af skærmen", "Sne på vinduerne": "Konfetti, stjernekastere og bordbomber på vinduerne",
-        "Snemand": "Ur med pynt", "Julemanden": "Raketter", "Send julemanden afsted nu!": "Send raketter op nu!",
+        "Snemand": "Ur med pynt", "Julemanden": "Raketter", "Send julemanden afsted nu!": "Start stort fyrværkeri",
         "Lyd: bjælder og jingle når julemanden flyver": "Lyd: melodi til raketterne og klokkeslag ved midnat",
         "Nisser": "Festgæster", "Antal nisser pr. skærm": "Antal gæster pr. skærm",
         "Fra - fuld sne på hele skærmen": "Fra - konfetti på hele skærmen", "Til - sne kun nederst, stille blæser": "Til - konfetti kun nederst, stille blæser",
@@ -643,7 +643,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     var rockets: [Rocket] = []
     private var grandVolley = false
     private var nextFan = 0
-    private let fanTimes: [F] = [0, 1.65, 3.05, 4.65]
+    private let fanTimes: [F] = [0, 1.38, 2.26, 3.47]
 
     private func launchFan(_ cue: Int) {
         let wave = cue % 4
@@ -652,14 +652,15 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
             let b = o.screenBounds
             for i in 0..<count {
                 let lane = (F(i) + 0.5) / F(count)
-                let target = b.minX + b.width * (0.04 + 0.92 * lane)
+                let offset: F = (R() - 0.5) * 0.118
+                let target = b.minX + b.width * (0.04 + 0.92 * lane + offset)
                 let r = Rocket()
                 r.scale = o.isVirtual ? 1 : o.S
                 let spread: F = wave % 2 == 0 ? 0.55 : 1.16
                 r.x = b.midX + b.width * (lane - 0.5) * spread
                 r.y = b.maxY - 4 * r.scale
-                r.burstY = b.minY + b.height * (0.28 + 0.16 * R())
-                let flight: F = 1.35 + 0.22 * F(abs(i - count / 2)) + R() * 0.14
+                r.burstY = b.minY + b.height * (0.32 + 0.22 * R())
+                let flight: F = 1.38 + 0.16 * F(abs(i - count / 2)) + R() * 0.66
                 r.vx = (target - r.x) / flight
                 r.vy = (r.burstY - r.y) / flight
                 r.grand = true
@@ -764,16 +765,20 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// fade. Most are thrown out at nearly the same speed and make the shell; the rest fill it, and a few are white.
     private func burst(_ r: Rocket) {
         if r.grand {
-            for k in 0..<128 {
-                let core = k % 5 == 0
-                let angle = (F(k) + R()) * F.pi / 64
-                let speed: F = (core ? 65 + 60 * R() : 240 + 155 * R()) * r.scale
+            let diameter: F = 0.82 + R() * 0.42
+            for k in 0..<136 {
+                let core = k % 7 == 0
+                let angle = R() * 2 * F.pi
+                let z: F = 2 * R() - 1
+                let speedBase: F = core ? 62 + 90 * R() : 405 + 190 * R()
+                let speed = speedBase * sqrt(1 - z * z) * diameter * r.scale
                 let sp = Spark()
                 sp.x = r.x; sp.y = r.burstY
                 sp.vx = cos(angle) * speed; sp.vy = sin(angle) * speed
-                sp.gravity = 95 * r.scale; sp.drag = 1.05
-                sp.max = (core ? 2.7 : 2.15) + R() * 1.55; sp.life = sp.max
-                sp.size = (core ? 3.1 : 1.5 + R()) * r.scale
+                sp.comet = true
+                sp.gravity = (80 + R() * 65) * r.scale; sp.drag = 0.86 + 0.42 * R()
+                sp.max = (core ? 3.6 : 2.55) + R() * 1.9; sp.life = sp.max
+                sp.size = (core ? 2.15 : 0.91 + 0.83 * R()) * r.scale
                 sp.colour = core ? r.colour : (k % 3 == 0 ? 2 : 1)
                 sparks.append(sp)
             }

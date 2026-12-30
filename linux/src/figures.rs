@@ -36,6 +36,14 @@ pub struct Ember {
     gravity: f32,
 }
 
+impl Ember {
+    pub fn trail(&self) -> Option<(f32, f32)> {
+        if self.drag <= 0.0 || self.drag >= 1.5 { return None; }
+        let dt = (self.max - self.life).min(0.85);
+        Some((self.vx * dt, (self.vy - self.gravity * dt * 0.5) * dt))
+    }
+}
+
 /// One of New Year's rockets on its way up, in global coordinates: it bursts when it reaches `burst_y`.
 pub struct Rocket {
     vx: f32,
@@ -365,7 +373,7 @@ impl Figures {
             s.phase += dt;
             if s.phase < self.volley_length {
                 if let Some(mut cue) = self.next_fan {
-                    let times = [0.0, 1.65, 3.05, 4.65];
+                    let times = [0.0, 1.38, 2.26, 3.47];
                     while s.phase >= (cue / 4 * 11) as f32 + times[cue % 4] {
                         let wave = cue % 4;
                         let count = [5, 4, 3, 5][wave];
@@ -373,12 +381,12 @@ impl Figures {
                             let b = o.rect;
                             for i in 0..count {
                                 let lane = (i as f32 + 0.5) / count as f32;
-                                let target = b.x as f32 + b.w as f32 * (0.04 + 0.92 * lane);
+                                let target = b.x as f32 + b.w as f32 * (0.04 + 0.92 * lane + (self.rng.f() - 0.5) * 0.118);
                                 let spread = if wave % 2 == 0 { 0.55 } else { 1.16 };
                                 let x = b.x as f32 + b.w as f32 * (0.5 + (lane - 0.5) * spread);
                                 let y = b.bottom() as f32 - 4.0 * o.s;
-                                let burst_y = b.y as f32 + b.h as f32 * (0.28 + 0.16 * self.rng.f());
-                                let flight = 1.35 + 0.22 * (i as f32 - (count / 2) as f32).abs() + self.rng.f() * 0.14;
+                                let burst_y = b.y as f32 + b.h as f32 * (0.32 + 0.22 * self.rng.f());
+                                let flight = 1.38 + 0.16 * (i as f32 - (count / 2) as f32).abs() + self.rng.f() * 0.66;
                                 self.rockets.push(Rocket {
                                     x, y, burst_y, scale: o.s, grand: true,
                                     vx: (target - x) / flight, vy: (burst_y - y) / flight,
@@ -556,16 +564,19 @@ impl Figures {
             }
             self.rockets.remove(i);
             if grand {
-                for k in 0..128 {
-                    let core = k % 5 == 0;
-                    let a = (k as f32 + self.rng.f()) * std::f32::consts::PI / 64.0;
-                    let v = (if core { 65.0 + 60.0 * self.rng.f() } else { 240.0 + 155.0 * self.rng.f() }) * scale;
-                    let life = (if core { 2.7 } else { 2.15 }) + self.rng.f() * 1.55;
+                let diameter = 0.82 + self.rng.f() * 0.42;
+                for k in 0..136 {
+                    let core = k % 7 == 0;
+                    let a = self.rng.f() * std::f32::consts::TAU;
+                    let z = 2.0 * self.rng.f() - 1.0;
+                    let speed = if core { 62.0 + 90.0 * self.rng.f() } else { 405.0 + 190.0 * self.rng.f() };
+                    let v = speed * (1.0 - z * z).sqrt() * diameter * scale;
+                    let life = (if core { 3.6 } else { 2.55 }) + self.rng.f() * 1.9;
                     self.embers.push(Ember {
                         x, y, vx: a.cos() * v, vy: a.sin() * v, life, max: life,
-                        size: (if core { 3.1 } else { 1.5 + self.rng.f() }) * scale,
+                        size: (if core { 2.15 } else { 0.91 + 0.83 * self.rng.f() }) * scale,
                         colour: Some(if core { colour } else if k % 3 == 0 { 1 } else { 0 }),
-                        holds: false, drag: 1.05, gravity: 95.0 * scale,
+                        holds: false, drag: 0.86 + 0.42 * self.rng.f(), gravity: (80.0 + self.rng.f() * 65.0) * scale,
                     });
                 }
                 continue;

@@ -191,7 +191,7 @@ namespace JuleHygge
         static readonly Dictionary<string, string> NytaarTexts = new Dictionary<string, string> {
             { "Snevejr", "Konfetti" }, { "Snemængde", "Mængde af konfetti" }, { "Let sne", "Lidt konfetti" }, { "Snestorm", "Konfettistorm" },
             { "Sne på proceslinjen", "Konfetti på proceslinjen" }, { "Sne på vinduerne", "Konfetti, stjernekastere og bordbomber på vinduerne" },
-            { "Snemand", "Ur med pynt" }, { "Julemanden", "Raketter" }, { "Send julemanden afsted nu!", "Send raketter op nu!" },
+            { "Snemand", "Ur med pynt" }, { "Julemanden", "Raketter" }, { "Send julemanden afsted nu!", "Start stort fyrværkeri" },
             { "Sneplov rydder proceslinjen", "Fejemaskine rydder konfettien" }, { "Send sneploven ud nu!", "Send fejemaskinen ud nu!" },
             { "Lyd: bjælder og jingle når julemanden flyver", "Lyd: melodi til raketterne og klokkeslag ved midnat" },
             { "Lyd: motor, skraben og horn fra sneploven", "Lyd: motor og sug fra fejemaskinen" },
@@ -1001,6 +1001,18 @@ namespace JuleHygge
                 var sp = Sparks[i];
                 sp.Life -= dt;
                 if (sp.Life <= 0) { Sparks.RemoveAt(i); continue; }
+                if (sp.Comet && !sp.Gold)
+                {
+                    // Exact drag integration keeps the luminous trail fixed when the frame rate varies.
+                    float decay = (float)Math.Exp(-sp.Drag * dt);
+                    float distance = (1 - decay) / sp.Drag;
+                    float terminal = sp.Gravity / sp.Drag;
+                    sp.X += sp.VX * distance;
+                    sp.Y += (sp.VY - terminal) * distance + terminal * dt;
+                    sp.VX *= decay;
+                    sp.VY = (sp.VY - terminal) * decay + terminal;
+                    continue;
+                }
                 sp.X += sp.VX * dt;
                 sp.Y += sp.VY * dt;
                 if (sp.Drag > 0) { float k = (float)Math.Exp(-sp.Drag * dt); sp.VX *= k; sp.VY *= k; }
@@ -1019,7 +1031,7 @@ namespace JuleHygge
         bool grandVolley;
         int nextFan;
         // A fan of staggered launches, then overlapping gold shells with blue centres.
-        static readonly float[] fanTimes = { 0, 1.65f, 3.05f, 4.65f };
+        static readonly float[] fanTimes = { 0, 1.38f, 2.26f, 3.47f };
         void LaunchFan(int cue)
         {
             int wave = cue % 4;
@@ -1030,11 +1042,11 @@ namespace JuleHygge
                 for (int i = 0; i < count; i++)
                 {
                     float lane = (i + 0.5f) / count;
-                    float target = b.X + b.Width * (0.04f + .92f * lane);
+                    float target = b.X + b.Width * (0.04f + .92f * lane + (R() - .5f) * .118f);
                     float start = b.X + b.Width * (0.5f + (lane - .5f) * (wave % 2 == 0 ? .55f : 1.16f));
                     float y = b.Bottom - 4 * o.S;
-                    float burst = b.Top + b.Height * (.28f + .16f * R());
-                    float flight = 1.35f + .22f * Math.Abs(i - count / 2) + R() * .14f;
+                    float burst = b.Top + b.Height * (.32f + .22f * R());
+                    float flight = 1.38f + .16f * Math.Abs(i - count / 2) + R() * .66f;
                     Rockets.Add(new Rocket { X = start, Y = y, BurstY = burst, Scale = o.S,
                         VX = (target - start) / flight, VY = (burst - y) / flight, Grand = true,
                         Colour = wave == 0 ? 3 : 4, Sway = R() * 6.28f });
@@ -1113,7 +1125,7 @@ namespace JuleHygge
             {
                 var r = Rockets[i];
                 float step = r.Grand ? Math.Min(dt, (r.BurstY - r.Y) / r.VY) : dt;
-                r.Y += r.VY * step;
+                r.Y = r.Grand && step < dt ? r.BurstY : r.Y + r.VY * step;
                 r.X += r.VX * step;
                 r.X += (float)Math.Sin(r.Sway + r.Y * 0.012) * 14 * r.Scale * dt;
                 r.Trail += dt * (r.Grand ? 80 : 48);
@@ -1128,6 +1140,9 @@ namespace JuleHygge
                     sp.Gold = true;
                     if (r.Grand)
                     {
+                        sp.Comet = true;
+                        sp.VX += r.VX * .11f;
+                        sp.VY += r.VY * .11f;
                         float lag = R() * step;
                         sp.X -= r.VX * lag; sp.Y -= r.VY * lag;
                         sp.Max = sp.Life = .58f + .38f * R();
@@ -1147,17 +1162,22 @@ namespace JuleHygge
         {
             if (r.Grand)
             {
-                for (int k = 0; k < 128; k++)
+                // Project randomly oriented stars on a sphere. Vary shell diameter, drag and burn time.
+                float diameter = .82f + R() * .42f;
+                for (int k = 0; k < 136; k++)
                 {
-                    bool core = k % 5 == 0;
-                    double angle = (k + R()) * Math.PI / 64;
-                    float speed = (core ? 65 + 60 * R() : 240 + 155 * R()) * r.Scale;
-                    float life = (core ? 2.7f : 2.15f) + R() * 1.55f;
+                    bool core = k % 7 == 0;
+                    double angle = R() * 2 * Math.PI;
+                    float z = 2 * R() - 1;
+                    float projected = (float)Math.Sqrt(1 - z * z);
+                    float speed = (core ? 62 + 90 * R() : 405 + 190 * R()) * projected * diameter * r.Scale;
+                    float life = (core ? 3.6f : 2.55f) + R() * 1.9f;
                     Sparks.Add(new Spark { X = r.X, Y = r.BurstY,
                         VX = (float)Math.Cos(angle) * speed, VY = (float)Math.Sin(angle) * speed,
-                        Gravity = 95 * r.Scale, Drag = 1.05f, Max = life, Life = life,
-                        Size = (core ? 3.1f : 1.5f + R()) * r.Scale,
-                        Colour = core ? r.Colour : (k % 3 == 0 ? 2 : 1), Comet = true });
+                        Gravity = (80 + R() * 65) * r.Scale, Drag = .86f + .42f * R(), Max = life, Life = life,
+                        Size = (core ? 2.15f : .91f + .83f * R()) * r.Scale,
+                        Colour = core ? r.Colour : (R() < .58f ? 2 : 1), Comet = true,
+                        Burn = .62f + .38f * R(), Drift = R() * 6.28f });
                 }
                 return;
             }

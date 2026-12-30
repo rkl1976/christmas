@@ -215,7 +215,7 @@ struct RainDrop {
 
 final class Spark {
     var x: F = 0, y: F = 0, vx: F = 0, vy: F = 0, life: F = 0, max: F = 0, size: F = 0
-    var gold = false, star = false
+    var gold = false, star = false, comet = false
     /// New Year's rockets: a spark of a burst has its burst's colour (1… = Theme.confettiColours, 0 = gold or
     /// white as above), is slowed by the air (`drag`, per second) and falls with its own weight (`gravity`,
     /// negative = Santa's sparks' own). `holds`: it stays fully lit and only fades at the very end (the digits).

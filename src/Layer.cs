@@ -1128,28 +1128,14 @@ namespace JuleHygge
         void DrawSantaAndSparks()
         {
             float ox = ScreenBounds.X, oy = ScreenBounds.Y;
+            if (c.Nytaar) DrawFireworkTrails(ox, oy);
             foreach (var sp in c.Sparks)
             {
+                if (sp.Comet) continue;
                 float x = sp.X - ox, y = sp.Y - oy;
                 if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
                 float life = sp.Star ? Math.Min(1f, sp.Life) : sp.Holds ? Math.Min(1f, sp.Life / 0.3f) : sp.Life / sp.Max;
                 int a = (int)(255 * life);
-                if (sp.Comet)
-                {
-                    float tail = Math.Min(.24f, sp.Max - sp.Life);
-                    float tx = x - sp.VX * tail, ty = y - sp.VY * tail;
-                    float pad = sp.Size + 3;
-                    Mark(Math.Min(x, tx) - pad, Math.Min(y, ty) - pad,
-                        Math.Abs(tx - x) + 2 * pad, Math.Abs(ty - y) + 2 * pad);
-                    Color hue = sp.Colour == 1 ? Color.FromArgb(255, 207, 123) :
-                        sp.Colour == 2 ? Color.FromArgb(255, 249, 228) :
-                        sp.Colour == 3 ? Color.FromArgb(255, 88, 83) : Color.FromArgb(75, 149, 255);
-                    using (var streak = new Pen(Color.FromArgb(a * 2 / 3, hue), Math.Max(1, sp.Size * .48f)))
-                        g.DrawLine(streak, tx, ty, x, y);
-                    using (var point = new SolidBrush(Color.FromArgb(a, hue)))
-                        g.FillEllipse(point, x - sp.Size / 2, y - sp.Size / 2, sp.Size, sp.Size);
-                    continue;
-                }
                 Color col = sp.Gold ? Color.FromArgb(a, 255, 220, 120) : Color.FromArgb(a, 255, 255, 255);
                 Mark(x - sp.Size * 1.6f, y - sp.Size * 1.6f, sp.Size * 3.2f, sp.Size * 3.2f);
                 if (sp.Colour > 0)
@@ -1184,6 +1170,15 @@ namespace JuleHygge
             {
                 float x = r.X - ox, y = r.Y - oy, k = 7 * r.Scale;
                 if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+                if (r.Grand)
+                {
+                    float dx = -r.VX * .075f, dy = -r.VY * .075f;
+                    Mark(Math.Min(x, x + dx) - 3 * k, y - 3 * k, Math.Abs(dx) + 6 * k, dy + 6 * k);
+                    Filament(x, y, dx, dy, 1, 200);
+                    FireGlow(x, y, k * 2.7f, 68, 0xffb440);
+                    FireGlow(x, y, k * .8f, 255, 0xfffbee);
+                    continue;
+                }
                 Mark(x - k, y - k, 2 * k, 2 * k);
                 using (var b = new SolidBrush(Color.White))
                 using (var p = new Pen(Color.White, 1f))

@@ -4,7 +4,7 @@
 
 Et lille juleoverlay til Windows, macOS og Linux: snevejr, sne der lægger sig på proceslinjen, julemanden i kane med rensdyr (og Rudolf), nisser der går rundt på proceslinjen, julelys langs toppen af skærmen, børn der bygger en snemand (som sneploven kører ned), og en julekalender med 24 låger.
 
-**Winter and New Year** - Christmas switches to New Year on 27 December. The menu counts down the days to New Year's Eve, then the time to midnight. At 01:00 on 1 January, after the fireworks, Winter brings snow, a snowplow, children playing and four cross-country skiers. The skiers cross adjacent screens together, changing direction and order on each pass. On Windows, open What's new to switch to New Year or Winter and turn the skiers on or off. Christmas returns on 1 December. A manual choice lasts until the next seasonal change. Other themes stay selected.
+**Winter and New Year** - In New Year, start the fireworks show from the tray menu or use Ctrl+Alt+Shift+S on Windows (Control+Option+Shift+S on macOS). At midnight, five waves play automatically if rockets are enabled. Christmas switches to New Year on 27 December. The menu counts down the days to New Year's Eve, then the time to midnight. At 01:00 on 1 January, after the fireworks, Winter brings snow, a snowplow, children playing and four cross-country skiers. The skiers cross adjacent screens together, changing direction and order on each pass. On Windows, open What's new to switch to New Year or Winter and turn the skiers on or off. Christmas returns on 1 December. A manual choice lasts until the next seasonal change. Other themes stay selected.
 
 ![Santa flies across the screen in a snowstorm, and the snow plow clears the taskbar](docs/media/julehygge.gif)
 

@@ -443,7 +443,7 @@ namespace JuleHygge
                 cards.Chosen = () => Cfg.Theme;
                 cards.NameOf = i => Lang.T(ThemeNames[i]);
                 cards.Picture = (theme, size) => Layer.ThemePreview(theme, c.Carnival, size.Width, size.Height);
-                cards.Choose = theme => { if (!applying && Cfg.Theme != theme) { Cfg.Theme = theme; Cfg.Save(); c.ThemeChanged(); } };
+                cards.Choose = theme => { if (!applying) c.SelectTheme(theme); };
                 // which carnival: only in the Karneval theme (its card shows the one chosen)
                 Dropdown(new Wording { Text = () => Lang.T("Karneval fra"), Shown = () => c.Karneval },
                     () => new[] { Lang.T("Automatisk efter sprog og land ({0})", Lang.T(CarnivalNames[CarnivalAuto - 1])), Lang.T(CarnivalNames[0]), Lang.T(CarnivalNames[1]) },

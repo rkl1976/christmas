@@ -43,25 +43,36 @@ namespace JuleHygge
             add(new Label { Text = Lang.T("Nyheder") + "  ·  " + Updater.Display(Updater.Current),
                 Font = title, ForeColor = green });
             y += px(9);
-            add(new Label { Text = Lang.T("Julemarked"), Font = heading, ForeColor = green });
-            add(new Label { Text = Lang.T("Få et julemarked med karusel og pariserhjul bag ikonerne på din primære skærm.") });
-            var market = new CheckBox { Text = Lang.T("Julemarked som baggrund"), Checked = Cfg.MarketWallpaper };
-            market.CheckedChanged += delegate
+            add(new Label { Text = Lang.T("Vælg Nytår eller Vinter direkte her i Nyheder. Du kan også slå skiløberne til og fra.") });
+            y += px(8);
+            Func<string, int, RadioButton> themeChoice = (key, theme) =>
             {
-                if (Cfg.MarketWallpaper == market.Checked) return;
-                Cfg.MarketWallpaper = market.Checked;
-                Cfg.Save();
-                UpdateMarketWallpaper();
+                var choice = new RadioButton { Text = Lang.T(key), Font = heading, ForeColor = green,
+                    Checked = Cfg.Theme == theme, AutoSize = true };
+                choice.Click += delegate { SelectTheme(theme); };
+                add(choice);
+                return choice;
             };
-            form.Activated += delegate { market.Checked = Cfg.MarketWallpaper; };
-            add(market);
-            y += px(11);
-            add(new Label { Text = Lang.T("Tre nye sneplove"), Font = heading, ForeColor = green });
-            add(new Label { Text = Lang.T("I juletemaet skiftes en Volvo, en traktor, en Kenworth og den oprindelige sneplov til at rydde sne. Du kan også vælge en fast model.") });
-            var choose = new LinkLabel { Text = Lang.T("Indstillinger") + "  ›  " + Lang.T("Figurer"),
-                LinkColor = green, ActiveLinkColor = green };
-            choose.LinkClicked += delegate { form.Close(); ShowSettings(2); };
-            add(choose);
+            var newYear = themeChoice("Nytår", 4);
+            add(new Label { Text = Lang.T("Følg nedtællingen under uret, og se fyrværkeriet ved midnat.") });
+            y += px(8);
+            var winter = themeChoice("Vinter", 6);
+            add(new Label { Text = Lang.T("Børnene leger i sneen, mens skiløberne krydser dine skærme i skiftende rækkefølge.") });
+            var skiers = new CheckBox { Text = Lang.T("Langrendsløbere"), Checked = Cfg.Skiers };
+            skiers.CheckedChanged += delegate
+            {
+                if (Cfg.Skiers == skiers.Checked) return;
+                Cfg.Skiers = skiers.Checked;
+                Cfg.Save();
+                if (settings != null && !settings.IsDisposed) settings.ApplyTexts();
+            };
+            add(skiers);
+            form.Activated += delegate
+            {
+                newYear.Checked = Nytaar;
+                winter.Checked = Winter;
+                skiers.Checked = Cfg.Skiers;
+            };
             y += px(12);
             form.Controls.Add(new Panel { BackColor = Color.Gainsboro, Bounds = new Rectangle(pad, y, width - 2*pad, 1) });
             y += px(12);

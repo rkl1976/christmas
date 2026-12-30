@@ -47,7 +47,7 @@ snow, christmas, desktop snow, winter, santa, christmas lights, hygge
 
 ## What's new
 
-A new settings window, drawn in the colours of the theme you have chosen, with everything in one place. Hotkeys that work from any app: one hides everything at once and mutes the sound (handy when you share your screen), others send Santa or the snowplow. Santa now drops gifts for the elves to fetch. And the app is lighter on your PC: in power-save mode the snow falls only at the bottom of the screen.
+Choose New Year or Winter directly in What’s new. You can also turn the skiers on or off. Follow the countdown below the clock and watch the fireworks at midnight. Children play in the snow while skiers cross your screens in a different order each time.
 
 ## Additional system requirements
 

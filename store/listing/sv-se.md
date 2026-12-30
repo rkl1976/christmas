@@ -48,7 +48,7 @@ snö, jul, tomte, snögubbe, julbelysning, vinter, hygge
 
 ## What's new
 
-Nytt inställningsfönster, ritat i färgerna från det tema du har valt, med allt på ett ställe. Kortkommandon som fungerar från alla program: ett gömmer allt direkt och stänger av ljudet (praktiskt när du delar skärm), andra skickar iväg tomten eller snöplogen. Tomten släpper nu julklappar som de små tomtarna hämtar. Och appen är lättare för datorn: i strömsparläge faller snön bara längst ner på skärmen.
+Välj Nyår eller Vinter direkt i Nyheter. Du kan också slå på eller av längdskidåkarna. Följ nedräkningen under klockan och se fyrverkerierna vid midnatt. Barnen leker i snön medan skidåkarna åker över dina skärmar i varierande ordning.
 
 ## Additional system requirements
 

@@ -4,7 +4,7 @@
 
 A small Christmas overlay for Windows, macOS and Linux: snow falls over your desktop and settles on the taskbar and on your windows, Santa flies past in his sleigh with reindeer (and Rudolph), little figures walk along the bottom of the screen and swap gifts, Christmas lights hang along the top, children build a snowman (and the snow plow runs it down), and there is an advent calendar with 24 doors.
 
-**Winter and New Year** - Christmas switches to New Year on 27 December. The menu counts down the days to New Year's Eve, then the time to midnight. At 01:00 on 1 January, after the fireworks, Winter brings snow, a snowplow, children playing and four cross-country skiers. The skiers cross adjacent screens together, changing direction and order on each pass. You can turn them off separately. Christmas returns on 1 December. A manual choice lasts until the next seasonal change. Other themes stay selected.
+**Winter and New Year** - Christmas switches to New Year on 27 December. The menu counts down the days to New Year's Eve, then the time to midnight. At 01:00 on 1 January, after the fireworks, Winter brings snow, a snowplow, children playing and four cross-country skiers. The skiers cross adjacent screens together, changing direction and order on each pass. On Windows, open What's new to switch to New Year or Winter and turn the skiers on or off. Christmas returns on 1 December. A manual choice lasts until the next seasonal change. Other themes stay selected.
 
 ![Santa flies across the screen in a snowstorm, and the snow plow clears the taskbar](docs/media/julehygge.gif)
 

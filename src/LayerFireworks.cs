@@ -6,7 +6,7 @@ namespace JuleHygge
     partial class Layer
     {
         // RGB colours, premultiplied at draw time. A warm outer plume, a white-hot centre and cool inner stars.
-        static readonly uint[] FireColours = { 0xffc15b, 0xffda97, 0xfff9e9, 0xff5545, 0x448cff };
+        static readonly uint[] FireColours = { 0xffad52, 0xffda92, 0xfffbea, 0xff5545, 0x3676ff };
 
         unsafe void FireGlow(float x, float y, float radius, int light, uint colour)
         {
@@ -70,13 +70,26 @@ namespace JuleHygge
             {
                 if (x < 1 || x >= W - 2 || y < 1 || y >= H - 2) continue;
                 uint* q = (uint*)pixels + (int)y * W + (int)x;
-                float f = flat ? x : y;
+                float f = flat ? y : x;
                 int split = (int)((f - (int)f) * light);
-                Light(q, ink[light - (split >> 1)]);
-                Light(q + stride, ink[light - ((light - split) >> 1)]);
-                Light(q - stride, ink[(light - split) >> 1]);
-                Light(q + 2 * stride, ink[split >> 1]);
+                Light(q, ink[light]);
+                Light(q + stride, ink[split]);
+                Light(q - stride, ink[light - split]);
             }
+        }
+
+        static readonly float[] FlameWave = BuildFlameWave();
+        static float[] BuildFlameWave()
+        {
+            var wave = new float[1024];
+            for (int i = 0; i < wave.Length; i++)
+                wave[i] = (float)Math.Sin(i * (2 * Math.PI / wave.Length));
+            return wave;
+        }
+
+        static float FlameSin(float radians)
+        {
+            return FlameWave[(int)(radians * 162.97466f) & 1023];
         }
 
         void DrawFireworkTrails(float ox, float oy)
@@ -94,7 +107,7 @@ namespace JuleHygge
                 float x = sp.X - ox, y = sp.Y - oy;
                 float age = sp.Max - sp.Life;
                 float size = sp.Size;
-                float tail = sp.Gold ? 0 : Math.Min(age, 1.55f * sp.Burn);
+                float tail = sp.Gold ? 0 : Math.Min(age, (sp.Pearl ? .68f : 1.68f) * sp.Burn);
                 float factor = (float)Math.Exp(sp.Drag * tail);
                 float reach = tail == 0 ? 0 : (factor - 1) / sp.Drag;
                 float dx = sp.VX * reach, dy = sp.VY * reach;
@@ -110,6 +123,9 @@ namespace JuleHygge
                     started = true;
                 }
                 float fade = Math.Min(1, sp.Life / (sp.Gold ? sp.Max : 1.45f));
+                bool blue = sp.Colour == 4;
+                if (sp.Pearl) fade = Math.Min(1, sp.Life / .35f);
+                if (blue) fade *= Math.Min(1, .2f + age * .55f);
                 uint colour = FireColours[sp.Colour];
                 if (!sp.Gold)
                 {
@@ -120,18 +136,30 @@ namespace JuleHygge
                     float distance = 0, delta = (growth - 1) / sp.Drag;
                     float wind = (float)Math.Sin(sp.Drift + age * 1.5) * S * 4.3f;
                     float flutterRate = 1.2f + sp.Burn * 2;
-                    float power = fade * (165 + sp.Burn * 90);
+                    float power = fade * (sp.Pearl ? 255 : 205 + sp.Burn * 50);
+                    // A fixed pattern along the star's flight keeps hot grains attached to their
+                    // emission times. Older material turns amber before going dark.
+                    float frequency = 12 + sp.Drift * 2;
                     for (int j = 1; j <= steps; j++)
                     {
                         distance += delta;
                         delta *= growth;
                         float f = j / (float)steps;
                         float flutter = wind * f * (1 - f) * 4;
-                        float curl = flutter * (float)Math.Sin(sp.Drift + j * flutterRate + age * 3);
+                        float curl = flutter * FlameSin(sp.Drift + j * flutterRate + age * 3);
                         flutter += curl * .42f;
                         float tx = x - sp.VX * distance + flutter;
                         float ty = y - (sp.VY - terminal) * distance - terminal * dt * j + .33f * curl;
-                        Filament(lastX, lastY, tx - lastX, ty - lastY, sp.Colour, (int)(power * (1 - .86f * f * f)));
+                        int tint = sp.Colour;
+                        if (!blue && sp.Colour != 3 && !sp.Pearl)
+                        {
+                            if (j == 1 || age < .24f) tint = 2;
+                            else if (f > .78f) tint = 0;
+                            else if (f > .46f) tint = 1;
+                        }
+                        float flicker = .88f + .12f * FlameSin((age - j * dt) * frequency + sp.Drift);
+                        float energy = power * (1 - .9f * f * f) * flicker;
+                        Filament(lastX, lastY, tx - lastX, ty - lastY, tint, (int)energy);
                         // Flecks of burning metal cool behind the star and break the perfect line.
                         if (j == 4 && sp.Burn > .76f)
                         {
@@ -146,7 +174,9 @@ namespace JuleHygge
                 {
                     Filament(x, y, -sp.VX * .033f, -sp.VY * .033f, 0, (int)(175 * fade));
                 }
-                FireGlow(x, y, size * 3.25f, (int)(90 * fade), colour);
+                if (blue || sp.Pearl)
+                    FireGlow(x, y, size * (blue ? 5 : 4), (int)(66 * fade), colour);
+                FireGlow(x, y, size * 3.25f, (int)(100 * fade), colour);
                 FireGlow(x, y, size * 1.55f, (int)(245 * fade), colour);
                 if (sp.Gold || sp.Colour < 3)
                     FireGlow(x, y, size * .72f, (int)(224 * fade), 0xfff9e9u);

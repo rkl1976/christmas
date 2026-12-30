@@ -1022,6 +1022,11 @@ namespace JuleHygge
                     sp.Y += (sp.VY - terminal) * distance + terminal * dt;
                     sp.VX *= decay;
                     sp.VY = (sp.VY - terminal) * decay + terminal;
+                    if (sp.BreakAt > 0 && sp.Max - sp.Life >= sp.BreakAt)
+                    {
+                        sp.BreakAt = 0;
+                        BreakPearl(sp);
+                    }
                     continue;
                 }
                 sp.X += sp.VX * dt;
@@ -1168,6 +1173,30 @@ namespace JuleHygge
             }
         }
 
+        // A small charge carried by a moving star opens inside the falling gold canopy.
+        // Its fragments inherit the parent's velocity before spreading out.
+        void BreakPearl(Spark parent)
+        {
+            float scale = parent.Scale;
+            Plumes.Add(new Plume { X = parent.X, Y = parent.Y, Scale = scale * .58f,
+                Born = Time, Phase = parent.Drift });
+            for (int i = 0; i < 38; i++)
+            {
+                double azimuth = (i + R()) * Math.PI / 19;
+                float z = 2 * R() - 1;
+                float speed = scale * (130 + 90 * R()) * (float)Math.Sqrt(1 - z * z);
+                float life = .42f + .62f * R();
+                Sparks.Add(new Spark {
+                    X = parent.X, Y = parent.Y, Comet = true, Pearl = true,
+                    VX = parent.VX + speed * (float)Math.Cos(azimuth),
+                    VY = parent.VY + speed * (float)Math.Sin(azimuth),
+                    Gravity = 95 * scale, Drag = 1.8f, Max = life, Life = life,
+                    Size = (.75f + R() * .72f) * scale, Colour = 2,
+                    Burn = .31f + R() * .18f, Drift = R() * 6.28f
+                });
+            }
+        }
+
         // One burst: a round bloom of sparks in the rocket's colour, slowed by the air and sinking a little as they
         // fade. Most are thrown out at nearly the same speed and make the shell; the rest fill it, and a few are white.
         void Burst(Rocket r)
@@ -1177,20 +1206,25 @@ namespace JuleHygge
                 Plumes.Add(new Plume { X = r.X, Y = r.BurstY, Scale = r.Scale, Born = Time, Phase = r.Sway });
                 // Project randomly oriented stars on a sphere. Vary shell diameter, drag and burn time.
                 float diameter = .87f + R() * .47f;
+                bool pearl = R() < .62f;
+                bool willow = R() < .43f;
                 for (int k = 0; k < 164; k++)
                 {
                     bool core = k % 9 == 0;
                     double angle = R() * 2 * Math.PI;
                     float z = 2 * R() - 1;
                     float projected = (float)Math.Sqrt(1 - z * z);
-                    float speed = (core ? 62 + 90 * R() : 405 + 190 * R()) * projected * diameter * r.Scale;
+                    float speed = (core ? 65 + 70 * R() : 425 + 190 * R()) * projected * diameter * r.Scale;
+                    if (k == 1 && pearl) speed *= .63f;
                     float life = (core ? 3.6f : 2.55f) + R() * 1.9f;
                     Sparks.Add(new Spark { X = r.X, Y = r.BurstY,
                         VX = (float)Math.Cos(angle) * speed, VY = (float)Math.Sin(angle) * speed,
-                        Gravity = (80 + R() * 65) * r.Scale, Drag = .86f + .42f * R(), Max = life, Life = life,
+                        Gravity = (willow ? 128 + R() * 34 : 74 + R() * 37) * r.Scale,
+                        Drag = (willow ? 1.04f : .89f) + .27f * R(), Max = life, Life = life,
+                        BreakAt = k == 1 && pearl ? .85f + 1.18f * R() : 0, Scale = r.Scale,
                         Size = (core ? 2.15f : .81f + .97f * R()) * r.Scale,
                         Colour = core ? r.Colour : (R() < .58f ? 2 : 1), Comet = true,
-                        Burn = .62f + .38f * R(), Drift = R() * 6.28f });
+                        Burn = (willow ? .81f : .52f) + (willow ? .19f : .42f) * R(), Drift = R() * 6.28f });
                 }
                 return;
             }

@@ -254,7 +254,8 @@ namespace JuleHygge
     {
         public float X, Y, VX, VY, Life, Max, Size;
         public bool Gold, Star, Comet;
-        public float Burn, Drift;
+        public float Burn, Drift, BreakAt, Scale;
+        public bool Pearl;
         // New Year's rockets: a spark of a burst has its burst's colour (1.. = Layer.ConfettiColours, 0 = gold or
         // white as above), is slowed by the air (Drag, per second) and falls with its own weight (Gravity, negative
         // = Santa's sparks' own). Holds: it stays fully lit and only fades at the very end (the digits).

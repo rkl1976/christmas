@@ -685,7 +685,7 @@ impl Controller {
                     }
                     if self.cfg.santa {
                         self.figures.nytaar = true;
-                        self.figures.launch_volley(&screens, 46.0, 0.5);
+                        self.figures.firework_show(&screens, 5);
                     }
                 }
                 crate::new_year::Moment::Jump => self.elf_party(),

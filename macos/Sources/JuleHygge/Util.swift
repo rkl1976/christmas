@@ -225,6 +225,7 @@ final class Spark {
 
 /// One of New Year's rockets on its way up, in global coordinates: it bursts when it reaches `burstY`.
 final class Rocket {
+    var vx: F = 0, grand = false
     var x: F = 0, y: F = 0, vy: F = 0, burstY: F = 0, scale: F = 1, sway: F = 0, trail: F = 0
     var colour = 1
 }

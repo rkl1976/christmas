@@ -521,8 +521,12 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
 
     // ------------------------------------------------------------------ julemanden
     /// Sends Santa over a random screen, or over `screen` only (e.g. the camera scene).
-    func launchSanta(on screen: ScreenOverlay? = nil) {
+    func launchSanta(on screen: ScreenOverlay? = nil, automatic: Bool = false) {
         guard !winter else { return }
+        if theme == .nytaar && !automatic {
+            if !santaActive || !grandVolley { launchVolley(on: screen, seconds: 11, grand: true) }
+            return
+        }
         if santaActive || overlays.isEmpty { return }
         // (carnival's truck and its street sweepers share the ground: never both at once)
         if theme == .karneval && plow.active { return }
@@ -584,7 +588,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                 santaNext -= dt
                 if santaNext <= 0 {
                     // while the desktop is paused for the camera, Santa visits the meeting instead
-                    if screensPausedForCamera, let v = virtualScene { launchSanta(on: v) } else { launchSanta() }
+                    if screensPausedForCamera, let v = virtualScene { launchSanta(on: v, automatic: true) } else { launchSanta(automatic: true) }
                     santaNext = 60 + R() * 120
                 }
             }
@@ -637,15 +641,46 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     // second or two (never a flash, and nothing below the top band). The volley keeps Santa's schedule, his menu
     // items and his switch, and counts as "Santa is flying" for the frame rate and the tune.
     var rockets: [Rocket] = []
+    private var grandVolley = false
+    private var nextFan = 0
+    private let fanTimes: [F] = [0, 1.65, 3.05, 4.65]
+
+    private func launchFan(_ cue: Int) {
+        let wave = cue % 4
+        let count = wave == 1 ? 4 : wave == 2 ? 3 : 5
+        for o in volleyScreens {
+            let b = o.screenBounds
+            for i in 0..<count {
+                let lane = (F(i) + 0.5) / F(count)
+                let target = b.minX + b.width * (0.04 + 0.92 * lane)
+                let r = Rocket()
+                r.scale = o.isVirtual ? 1 : o.S
+                let spread: F = wave % 2 == 0 ? 0.55 : 1.16
+                r.x = b.midX + b.width * (lane - 0.5) * spread
+                r.y = b.maxY - 4 * r.scale
+                r.burstY = b.minY + b.height * (0.28 + 0.16 * R())
+                let flight: F = 1.35 + 0.22 * F(abs(i - count / 2)) + R() * 0.14
+                r.vx = (target - r.x) / flight
+                r.vy = (r.burstY - r.y) / flight
+                r.grand = true
+                r.colour = wave == 0 ? 3 : 4
+                r.sway = R() * 6.28
+                rockets.append(r)
+            }
+        }
+    }
+
     private var volleyScreens: [ScreenOverlay] = []
     private var volleyLength: Double = 0, volleyNext: F = 0, volleyGap: F = 0.85
 
     /// Starts a volley over `screen` only (the camera's scene) or over every real screen, lasting `seconds`;
     /// `gap` is the average time between two rockets on one screen.
-    private func launchVolley(on screen: ScreenOverlay?, seconds: Double, gap: F = 0.85) {
+    private func launchVolley(on screen: ScreenOverlay?, seconds: Double, gap: F = 0.85, grand: Bool = false) {
         let screens = screen.map { [$0] } ?? overlays.filter { !$0.isVirtual }
         guard !screens.isEmpty else { return }
         volleyScreens = screens
+        grandVolley = grand
+        nextFan = 0
         volleyLength = seconds
         volleyGap = gap
         volleyNext = 0.3
@@ -664,7 +699,12 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
 
     private func updateVolley(_ dt: F) {
         santaPhase += dt
-        if Double(santaPhase) < volleyLength {
+        if grandVolley && Double(santaPhase) < volleyLength {
+            while santaPhase >= F(nextFan / 4 * 11) + fanTimes[nextFan % 4] {
+                launchFan(nextFan)
+                nextFan += 1
+            }
+        } else if Double(santaPhase) < volleyLength {
             volleyNext -= dt
             while volleyNext <= 0 {
                 volleyNext += volleyGap * (0.45 + R() * 1.1) / F(volleyScreens.count)
@@ -680,7 +720,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                 r.colour = 1 + Int(R() * F(Theme.confettiColours.count)) % Theme.confettiColours.count
                 rockets.append(r)
             }
-        } else if rockets.isEmpty && Double(santaPhase) > volleyLength + 2.5 {
+        } else if rockets.isEmpty && Double(santaPhase) >= volleyLength + (grandVolley ? 0 : 2.5) {
             santaActive = false
             santaNext = 60 + R() * 120
             volleyScreens = []
@@ -691,9 +731,11 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     private func updateRockets(_ dt: F) {
         guard !rockets.isEmpty else { return }
         rockets.removeAll { r in
-            r.y += r.vy * dt
+            let step = r.grand ? min(dt, (r.burstY - r.y) / r.vy) : dt
+            r.y += r.vy * step
+            r.x += r.vx * step
             r.x += sin(r.sway + r.y * 0.012) * 14 * r.scale * dt
-            r.trail += dt * 48
+            r.trail += dt * (r.grand ? 80 : 48)
             while r.trail >= 1 {
                 r.trail -= 1
                 let sp = Spark()
@@ -702,6 +744,13 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                 sp.max = 0.3 + R() * 0.35; sp.life = sp.max
                 sp.size = (1.6 + R() * 1.6) * r.scale
                 sp.gold = true
+                if r.grand {
+                    let lag = R() * step
+                    sp.x -= r.vx * lag
+                    sp.y -= r.vy * lag
+                    sp.max = 0.58 + 0.38 * R()
+                    sp.life = sp.max
+                }
                 sp.gravity = 60 * r.scale
                 sparks.append(sp)
             }
@@ -714,6 +763,22 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// One burst: a round bloom of sparks in the rocket's colour, slowed by the air and sinking a little as they
     /// fade. Most are thrown out at nearly the same speed and make the shell; the rest fill it, and a few are white.
     private func burst(_ r: Rocket) {
+        if r.grand {
+            for k in 0..<128 {
+                let core = k % 5 == 0
+                let angle = (F(k) + R()) * F.pi / 64
+                let speed: F = (core ? 65 + 60 * R() : 240 + 155 * R()) * r.scale
+                let sp = Spark()
+                sp.x = r.x; sp.y = r.burstY
+                sp.vx = cos(angle) * speed; sp.vy = sin(angle) * speed
+                sp.gravity = 95 * r.scale; sp.drag = 1.05
+                sp.max = (core ? 2.7 : 2.15) + R() * 1.55; sp.life = sp.max
+                sp.size = (core ? 3.1 : 1.5 + R()) * r.scale
+                sp.colour = core ? r.colour : (k % 3 == 0 ? 2 : 1)
+                sparks.append(sp)
+            }
+            return
+        }
         let n = 64
         for k in 0..<n {
             let a = 2 * F.pi * (F(k) + R()) / F(n)
@@ -817,7 +882,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         }
         if cfg.santa {
             santaActive = false
-            launchVolley(on: screensPausedForCamera ? virtualScene : nil, seconds: 46, gap: 0.5)
+            launchVolley(on: screensPausedForCamera ? virtualScene : nil, seconds: 55, gap: 0.5, grand: true)
         }
     }
 

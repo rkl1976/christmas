@@ -878,9 +878,14 @@ namespace JuleHygge
         }
 
         // ------------------------------------------------------------------ julemanden
-        public void LaunchSanta()
+        public void LaunchSanta(bool automatic = false)
         {
             if (Winter) return;
+            if (Nytaar && !automatic && !BossMode)
+            {
+                if (!SantaActive || !grandVolley) LaunchVolley(11, 0.85f, true);
+                return;
+            }
             if (SantaActive || layers.Count == 0 || BossMode) return;
             // (carnival's truck and its street sweepers share the ground: never both at once)
             if (Karneval && Plow.Active) return;
@@ -940,7 +945,7 @@ namespace JuleHygge
         {
             if (!SantaActive)
             {
-                if (Cfg.Santa) { santaNext -= dt; if (santaNext <= 0) { LaunchSanta(); santaNext = 60 + R() * 120; } }
+                if (Cfg.Santa) { santaNext -= dt; if (santaNext <= 0) { LaunchSanta(true); santaNext = 60 + R() * 120; } }
                 return;
             }
             if (Nytaar) { UpdateVolley(dt); return; }
@@ -1011,13 +1016,40 @@ namespace JuleHygge
         // items and his switch, and counts as "Santa is flying" for the frame rate and the tune.
         public readonly List<Rocket> Rockets = new List<Rocket>();
         double volleyLength;
+        bool grandVolley;
+        int nextFan;
+        // A fan of staggered launches, then overlapping gold shells with blue centres.
+        static readonly float[] fanTimes = { 0, 1.65f, 3.05f, 4.65f };
+        void LaunchFan(int cue)
+        {
+            int wave = cue % 4;
+            int count = wave == 1 ? 4 : wave == 2 ? 3 : 5;
+            foreach (var o in layers)
+            {
+                var b = o.ScreenBounds;
+                for (int i = 0; i < count; i++)
+                {
+                    float lane = (i + 0.5f) / count;
+                    float target = b.X + b.Width * (0.04f + .92f * lane);
+                    float start = b.X + b.Width * (0.5f + (lane - .5f) * (wave % 2 == 0 ? .55f : 1.16f));
+                    float y = b.Bottom - 4 * o.S;
+                    float burst = b.Top + b.Height * (.28f + .16f * R());
+                    float flight = 1.35f + .22f * Math.Abs(i - count / 2) + R() * .14f;
+                    Rockets.Add(new Rocket { X = start, Y = y, BurstY = burst, Scale = o.S,
+                        VX = (target - start) / flight, VY = (burst - y) / flight, Grand = true,
+                        Colour = wave == 0 ? 3 : 4, Sway = R() * 6.28f });
+                }
+            }
+        }
         float volleyNext, volleyGap = 0.85f;
 
         // Starts a volley over every screen, lasting `seconds`; `gap` is the average time between two rockets on one
         // screen.
-        void LaunchVolley(double seconds, float gap)
+        void LaunchVolley(double seconds, float gap, bool grand = false)
         {
             if (layers.Count == 0) return;
+            grandVolley = grand;
+            nextFan = 0;
             volleyLength = seconds;
             volleyGap = gap;
             volleyNext = 0.3f;
@@ -1041,7 +1073,14 @@ namespace JuleHygge
         void UpdateVolley(float dt)
         {
             SantaPhase += dt;
-            if (SantaPhase < volleyLength)
+            if (grandVolley && SantaPhase < volleyLength)
+            {
+                while (SantaPhase >= nextFan / 4 * 11 + fanTimes[nextFan % 4])
+                {
+                    LaunchFan(nextFan++);
+                }
+            }
+            else if (SantaPhase < volleyLength)
             {
                 volleyNext -= dt;
                 while (volleyNext <= 0 && layers.Count > 0)
@@ -1060,7 +1099,7 @@ namespace JuleHygge
                     Rockets.Add(r);
                 }
             }
-            else if (Rockets.Count == 0 && SantaPhase > volleyLength + 2.5)
+            else if (Rockets.Count == 0 && SantaPhase >= volleyLength + (grandVolley ? 0 : 2.5))
             {
                 SantaActive = false;
                 santaNext = 60 + R() * 120;
@@ -1073,9 +1112,11 @@ namespace JuleHygge
             for (int i = Rockets.Count - 1; i >= 0; i--)
             {
                 var r = Rockets[i];
-                r.Y += r.VY * dt;
+                float step = r.Grand ? Math.Min(dt, (r.BurstY - r.Y) / r.VY) : dt;
+                r.Y += r.VY * step;
+                r.X += r.VX * step;
                 r.X += (float)Math.Sin(r.Sway + r.Y * 0.012) * 14 * r.Scale * dt;
-                r.Trail += dt * 48;
+                r.Trail += dt * (r.Grand ? 80 : 48);
                 while (r.Trail >= 1)
                 {
                     r.Trail -= 1;
@@ -1085,6 +1126,12 @@ namespace JuleHygge
                     sp.Max = sp.Life = 0.3f + R() * 0.35f;
                     sp.Size = (1.6f + R() * 1.6f) * r.Scale;
                     sp.Gold = true;
+                    if (r.Grand)
+                    {
+                        float lag = R() * step;
+                        sp.X -= r.VX * lag; sp.Y -= r.VY * lag;
+                        sp.Max = sp.Life = .58f + .38f * R();
+                    }
                     sp.Gravity = 60 * r.Scale;
                     Sparks.Add(sp);
                 }
@@ -1098,6 +1145,22 @@ namespace JuleHygge
         // fade. Most are thrown out at nearly the same speed and make the shell; the rest fill it, and a few are white.
         void Burst(Rocket r)
         {
+            if (r.Grand)
+            {
+                for (int k = 0; k < 128; k++)
+                {
+                    bool core = k % 5 == 0;
+                    double angle = (k + R()) * Math.PI / 64;
+                    float speed = (core ? 65 + 60 * R() : 240 + 155 * R()) * r.Scale;
+                    float life = (core ? 2.7f : 2.15f) + R() * 1.55f;
+                    Sparks.Add(new Spark { X = r.X, Y = r.BurstY,
+                        VX = (float)Math.Cos(angle) * speed, VY = (float)Math.Sin(angle) * speed,
+                        Gravity = 95 * r.Scale, Drag = 1.05f, Max = life, Life = life,
+                        Size = (core ? 3.1f : 1.5f + R()) * r.Scale,
+                        Colour = core ? r.Colour : (k % 3 == 0 ? 2 : 1), Comet = true });
+                }
+                return;
+            }
             const int n = 64;
             for (int k = 0; k < n; k++)
             {
@@ -1211,7 +1274,7 @@ namespace JuleHygge
             if (Cfg.Santa)
             {
                 SantaActive = false;
-                LaunchVolley(46, 0.5f);
+                LaunchVolley(55, 0.5f, true);
             }
         }
 

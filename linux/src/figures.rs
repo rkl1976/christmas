@@ -38,6 +38,8 @@ pub struct Ember {
 
 /// One of New Year's rockets on its way up, in global coordinates: it bursts when it reaches `burst_y`.
 pub struct Rocket {
+    vx: f32,
+    grand: bool,
     pub x: f32,
     pub y: f32,
     vy: f32,
@@ -168,6 +170,7 @@ pub struct Figures {
     volley_length: f32,
     volley_next: f32,
     volley_gap: f32,
+    next_fan: Option<usize>,
     /// Carnival (set by the controller): nothing flies. In Santa's place a truck with a band on it drives along
     /// the ground at a walking pace (each screen sets it down on its own pile, `layer/santa.rs`), and the plow is
     /// a group of street sweepers at the donkey cart's pace. The two share the ground and are never out together:
@@ -240,6 +243,7 @@ impl Figures {
             volley_length: 0.0,
             volley_next: 0.0,
             volley_gap: 0.85,
+            next_fan: None,
             karneval: false,
             rhein: false,
             kamelle_acc: 0.0,
@@ -279,6 +283,21 @@ impl Figures {
 
     // ------------------------------------------------------------------ Santa
     pub fn launch_santa(&mut self, screens: &[ScreenInfo]) {
+        if self.nytaar {
+            if self.santa.is_none() || self.next_fan.is_none() {
+                self.firework_show(screens, 1);
+            }
+            return;
+        }
+        self.launch_automatic(screens);
+    }
+
+    pub fn firework_show(&mut self, screens: &[ScreenInfo], cycles: u32) {
+        self.launch_volley(screens, cycles as f32 * 11.0, 0.85);
+        self.next_fan = Some(0);
+    }
+
+    fn launch_automatic(&mut self, screens: &[ScreenInfo]) {
         if self.santa.is_some() || screens.is_empty() {
             return;
         }
@@ -335,7 +354,7 @@ impl Figures {
             if enabled {
                 self.santa_next -= dt;
                 if self.santa_next <= 0.0 {
-                    self.launch_santa(screens);
+                    self.launch_automatic(screens);
                     self.santa_next = 60.0 + self.rng.f() * 120.0;
                 }
             }
@@ -345,6 +364,34 @@ impl Figures {
             // the volley: rockets go up one after the other, anywhere on any screen
             s.phase += dt;
             if s.phase < self.volley_length {
+                if let Some(mut cue) = self.next_fan {
+                    let times = [0.0, 1.65, 3.05, 4.65];
+                    while s.phase >= (cue / 4 * 11) as f32 + times[cue % 4] {
+                        let wave = cue % 4;
+                        let count = [5, 4, 3, 5][wave];
+                        for o in screens {
+                            let b = o.rect;
+                            for i in 0..count {
+                                let lane = (i as f32 + 0.5) / count as f32;
+                                let target = b.x as f32 + b.w as f32 * (0.04 + 0.92 * lane);
+                                let spread = if wave % 2 == 0 { 0.55 } else { 1.16 };
+                                let x = b.x as f32 + b.w as f32 * (0.5 + (lane - 0.5) * spread);
+                                let y = b.bottom() as f32 - 4.0 * o.s;
+                                let burst_y = b.y as f32 + b.h as f32 * (0.28 + 0.16 * self.rng.f());
+                                let flight = 1.35 + 0.22 * (i as f32 - (count / 2) as f32).abs() + self.rng.f() * 0.14;
+                                self.rockets.push(Rocket {
+                                    x, y, burst_y, scale: o.s, grand: true,
+                                    vx: (target - x) / flight, vy: (burst_y - y) / flight,
+                                    sway: self.rng.f() * std::f32::consts::TAU,
+                                    trail: 0.0, colour: if wave == 0 { 2 } else { 3 },
+                                });
+                            }
+                        }
+                        cue += 1;
+                    }
+                    self.next_fan = Some(cue);
+                    return;
+                }
                 self.volley_next -= dt;
                 while self.volley_next <= 0.0 && !screens.is_empty() {
                     let r = &mut self.rng;
@@ -354,6 +401,7 @@ impl Figures {
                     let y = b.bottom() as f32 - 4.0 * o.s;
                     let burst_y = b.y as f32 + b.h as f32 * (0.10 + r.f() * 0.22);
                     self.rockets.push(Rocket {
+                        vx: 0.0, grand: false,
                         x: b.x as f32 + b.w as f32 * (0.07 + r.f() * 0.86),
                         y,
                         vy: -(y - burst_y) / (0.9 + r.f() * 0.45),
@@ -364,7 +412,7 @@ impl Figures {
                         colour: r.range(0, BURST_COLOURS) as usize,
                     });
                 }
-            } else if self.rockets.is_empty() && s.phase > self.volley_length + 2.5 {
+            } else if self.rockets.is_empty() && s.phase >= self.volley_length + if self.next_fan.is_some() { 0.0 } else { 2.5 } {
                 self.santa = None;
                 self.santa_next = 60.0 + self.rng.f() * 120.0;
             }
@@ -448,6 +496,7 @@ impl Figures {
         let Some(first) = screens.first() else { return };
         let min_x = screens.iter().map(|s| s.rect.x as f32).fold(f32::MAX, f32::min);
         let max_x = screens.iter().map(|s| s.rect.right() as f32).fold(f32::MIN, f32::max);
+        self.next_fan = None;
         self.volley_length = seconds;
         self.volley_gap = gap;
         self.volley_next = 0.3;
@@ -474,17 +523,22 @@ impl Figures {
         let mut i = 0;
         while i < self.rockets.len() {
             let r = &mut self.rockets[i];
-            r.y += r.vy * dt;
+            let grand = r.grand;
+            let step = if grand { dt.min((r.burst_y - r.y) / r.vy) } else { dt };
+            r.y += r.vy * step;
+            r.x += r.vx * step;
+            let (vx, vy) = (r.vx, r.vy);
             r.x += (r.sway + r.y * 0.012).sin() * 14.0 * r.scale * dt;
-            r.trail += dt * 48.0;
+            r.trail += dt * if grand { 80.0 } else { 48.0 };
             let (x, y, scale, colour, arrived) = (r.x, r.y, r.scale, r.colour, r.y <= r.burst_y);
             while self.rockets[i].trail >= 1.0 {
                 self.rockets[i].trail -= 1.0;
                 let g = &mut self.rng;
-                let life = 0.3 + g.f() * 0.35;
+                let lag = if grand { step * g.f() } else { 0.0 };
+                let life = if grand { 0.58 + g.f() * 0.38 } else { 0.3 + g.f() * 0.35 };
                 self.embers.push(Ember {
-                    x: x + (g.f() - 0.5) * 3.0 * scale,
-                    y: y + g.f() * 8.0 * scale,
+                    x: x - vx * lag + (g.f() - 0.5) * 3.0 * scale,
+                    y: y - vy * lag + g.f() * 8.0 * scale,
                     vx: (g.f() - 0.5) * 16.0 * scale,
                     vy: (20.0 + g.f() * 30.0) * scale,
                     life,
@@ -501,6 +555,21 @@ impl Figures {
                 continue;
             }
             self.rockets.remove(i);
+            if grand {
+                for k in 0..128 {
+                    let core = k % 5 == 0;
+                    let a = (k as f32 + self.rng.f()) * std::f32::consts::PI / 64.0;
+                    let v = (if core { 65.0 + 60.0 * self.rng.f() } else { 240.0 + 155.0 * self.rng.f() }) * scale;
+                    let life = (if core { 2.7 } else { 2.15 }) + self.rng.f() * 1.55;
+                    self.embers.push(Ember {
+                        x, y, vx: a.cos() * v, vy: a.sin() * v, life, max: life,
+                        size: (if core { 3.1 } else { 1.5 + self.rng.f() }) * scale,
+                        colour: Some(if core { colour } else if k % 3 == 0 { 1 } else { 0 }),
+                        holds: false, drag: 1.05, gravity: 95.0 * scale,
+                    });
+                }
+                continue;
+            }
             let n = 64;
             for k in 0..n {
                 let g = &mut self.rng;
@@ -808,7 +877,7 @@ mod tests {
         let sc = screens();
         let mut f = Figures::new(4);
         f.nytaar = true;
-        f.launch_santa(&sc);
+        f.launch_automatic(&sc);
         assert!(f.santa.is_some(), "the volley counts as a trip");
         let (mut t, mut most, mut rockets) = (0.0, 0usize, 0usize);
         while f.santa.is_some() && t < 60.0 {
@@ -831,6 +900,23 @@ mod tests {
             f.update(0.05, t, &sc, false, false);
         }
         assert!(f.embers.is_empty() && !f.busy());
+    }
+
+    #[test]
+    fn the_manual_show_replaces_a_small_volley_and_finishes() {
+        let sc = screens();
+        let mut f = Figures::new(4);
+        f.nytaar = true;
+        f.launch_automatic(&sc);
+        f.launch_santa(&sc);
+        f.update(0.05, 0.0, &sc, false, false);
+        assert_eq!(f.rockets.len(), sc.len() * 5);
+        assert!(f.rockets.iter().any(|r| r.vx < 0.0));
+        assert!(f.rockets.iter().any(|r| r.vx > 0.0));
+        for n in 1..240 {
+            f.update(0.05, n as f64 * 0.05, &sc, false, false);
+        }
+        assert!(f.rockets.is_empty() && f.embers.is_empty() && f.santa.is_none());
     }
 
     #[test]

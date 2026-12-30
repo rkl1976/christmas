@@ -413,6 +413,7 @@ namespace JuleHygge
             P(5);
             DrawSnow();
             P(6);
+            CaptureFireworks();
             CheckFrame();
             PresentRegions(cleared, dirty, keptChanged, slabs);
             P(7);
@@ -1111,6 +1112,19 @@ namespace JuleHygge
         float FlyerTop { get { return c.Autumn ? 150 : 135; } }
         float FlyerBottom { get { return c.Halloween ? 82 : 60; } }
 
+        readonly string fireworksOutput = Environment.GetEnvironmentVariable("JULE_FIREWORK_SNAPSHOTS");
+        int fireworksShot;
+        void CaptureFireworks()
+        {
+            if (string.IsNullOrEmpty(fireworksOutput) || !IsPrimary || !c.Nytaar || !c.SantaActive) return;
+            int shot = c.SantaPhase < 1 ? 0 : c.SantaPhase < 4 ? 1 : c.SantaPhase < 6.7 ? 2 : c.SantaPhase < 8 ? 3 : 4;
+            if (shot <= fireworksShot) return;
+            fireworksShot = shot;
+            g.Flush();
+            System.IO.Directory.CreateDirectory(fireworksOutput);
+            canvas.Save(System.IO.Path.Combine(fireworksOutput, "fireworks-" + shot + ".png"), ImageFormat.Png);
+        }
+
         void DrawSantaAndSparks()
         {
             float ox = ScreenBounds.X, oy = ScreenBounds.Y;
@@ -1120,6 +1134,22 @@ namespace JuleHygge
                 if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
                 float life = sp.Star ? Math.Min(1f, sp.Life) : sp.Holds ? Math.Min(1f, sp.Life / 0.3f) : sp.Life / sp.Max;
                 int a = (int)(255 * life);
+                if (sp.Comet)
+                {
+                    float tail = Math.Min(.24f, sp.Max - sp.Life);
+                    float tx = x - sp.VX * tail, ty = y - sp.VY * tail;
+                    float pad = sp.Size + 3;
+                    Mark(Math.Min(x, tx) - pad, Math.Min(y, ty) - pad,
+                        Math.Abs(tx - x) + 2 * pad, Math.Abs(ty - y) + 2 * pad);
+                    Color hue = sp.Colour == 1 ? Color.FromArgb(255, 207, 123) :
+                        sp.Colour == 2 ? Color.FromArgb(255, 249, 228) :
+                        sp.Colour == 3 ? Color.FromArgb(255, 88, 83) : Color.FromArgb(75, 149, 255);
+                    using (var streak = new Pen(Color.FromArgb(a * 2 / 3, hue), Math.Max(1, sp.Size * .48f)))
+                        g.DrawLine(streak, tx, ty, x, y);
+                    using (var point = new SolidBrush(Color.FromArgb(a, hue)))
+                        g.FillEllipse(point, x - sp.Size / 2, y - sp.Size / 2, sp.Size, sp.Size);
+                    continue;
+                }
                 Color col = sp.Gold ? Color.FromArgb(a, 255, 220, 120) : Color.FromArgb(a, 255, 255, 255);
                 Mark(x - sp.Size * 1.6f, y - sp.Size * 1.6f, sp.Size * 3.2f, sp.Size * 3.2f);
                 if (sp.Colour > 0)

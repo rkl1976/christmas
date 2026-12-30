@@ -347,8 +347,12 @@ namespace JuleHygge
         }
 
         // ------------------------------------------------------------------ én frame
+        // Both passes of the self-check must render the same instant, even across a second boundary.
+        DateTime frameClock;
+        double frameCountdown;
         public void Frame(float dt)
         {
+            if (c.Nytaar) { frameClock = c.ClockNow; frameCountdown = c.NewYearLeft; }
             var fs = c.FullscreenRect;
             bool fullscreen = !fs.IsEmpty && fs.Contains(ScreenBounds);
             // With "pause on fullscreen" off, a fullscreen app hides the taskbar, so the snow piles up at the

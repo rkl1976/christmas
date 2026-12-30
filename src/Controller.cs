@@ -375,6 +375,7 @@ namespace JuleHygge
             if (SantaActive) { SantaActive = false; santaNext = 60 + R() * 120; }
             Sparks.Clear();
             Rockets.Clear();
+            Plumes.Clear();
             midnightUntil = -1;
             Clumps.Clear();
             if (Plow.Active) { Plow.Active = false; Plow.Cooldown = 30; }
@@ -994,8 +995,18 @@ namespace JuleHygge
             }
         }
 
+        public sealed class Plume
+        {
+            public float X, Y, Scale, Phase;
+            public bool Ground;
+            public double Born;
+        }
+        public readonly List<Plume> Plumes = new List<Plume>();
+
         void UpdateSparks(float dt)
         {
+            for (int i = Plumes.Count - 1; i >= 0; i--)
+                if (Time - Plumes[i].Born >= 5) Plumes.RemoveAt(i);
             for (int i = Sparks.Count - 1; i >= 0; i--)
             {
                 var sp = Sparks[i];
@@ -1047,6 +1058,7 @@ namespace JuleHygge
                     float y = b.Bottom - 4 * o.S;
                     float burst = b.Top + b.Height * (.32f + .22f * R());
                     float flight = 1.38f + .16f * Math.Abs(i - count / 2) + R() * .66f;
+                    Plumes.Add(new Plume { X = start, Y = y, Scale = o.S, Born = Time, Ground = true, Phase = R() * 6.28f });
                     Rockets.Add(new Rocket { X = start, Y = y, BurstY = burst, Scale = o.S,
                         VX = (target - start) / flight, VY = (burst - y) / flight, Grand = true,
                         Colour = wave == 0 ? 3 : 4, Sway = R() * 6.28f });
@@ -1162,11 +1174,12 @@ namespace JuleHygge
         {
             if (r.Grand)
             {
+                Plumes.Add(new Plume { X = r.X, Y = r.BurstY, Scale = r.Scale, Born = Time, Phase = r.Sway });
                 // Project randomly oriented stars on a sphere. Vary shell diameter, drag and burn time.
-                float diameter = .82f + R() * .42f;
-                for (int k = 0; k < 136; k++)
+                float diameter = .87f + R() * .47f;
+                for (int k = 0; k < 164; k++)
                 {
-                    bool core = k % 7 == 0;
+                    bool core = k % 9 == 0;
                     double angle = R() * 2 * Math.PI;
                     float z = 2 * R() - 1;
                     float projected = (float)Math.Sqrt(1 - z * z);
@@ -1175,7 +1188,7 @@ namespace JuleHygge
                     Sparks.Add(new Spark { X = r.X, Y = r.BurstY,
                         VX = (float)Math.Cos(angle) * speed, VY = (float)Math.Sin(angle) * speed,
                         Gravity = (80 + R() * 65) * r.Scale, Drag = .86f + .42f * R(), Max = life, Life = life,
-                        Size = (core ? 2.15f : .91f + .83f * R()) * r.Scale,
+                        Size = (core ? 2.15f : .81f + .97f * R()) * r.Scale,
                         Colour = core ? r.Colour : (R() < .58f ? 2 : 1), Comet = true,
                         Burn = .62f + .38f * R(), Drift = R() * 6.28f });
                 }

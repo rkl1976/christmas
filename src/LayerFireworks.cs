@@ -6,7 +6,7 @@ namespace JuleHygge
     partial class Layer
     {
         // RGB colours, premultiplied at draw time. A warm outer plume, a white-hot centre and cool inner stars.
-        static readonly uint[] FireColours = { 0xffc15b, 0xffce80, 0xfff6dc, 0xff5545, 0x448cff };
+        static readonly uint[] FireColours = { 0xffc15b, 0xffda97, 0xfff9e9, 0xff5545, 0x448cff };
 
         unsafe void FireGlow(float x, float y, float radius, int light, uint colour)
         {
@@ -81,7 +81,13 @@ namespace JuleHygge
 
         void DrawFireworkTrails(float ox, float oy)
         {
-            bool started = false;
+            bool started = c.Plumes.Count > 0;
+            if (started)
+            {
+                g.Flush(FlushIntention.Sync);
+                Mark(0, 0, W, H);
+                DrawSmoke(ox, oy);
+            }
             foreach (var sp in c.Sparks)
             {
                 if (!sp.Comet) continue;
@@ -112,7 +118,8 @@ namespace JuleHygge
                     float dt = tail / steps, growth = (float)Math.Exp(dt * sp.Drag);
                     float lastX = x, lastY = y, terminal = sp.Gravity / sp.Drag;
                     float distance = 0, delta = (growth - 1) / sp.Drag;
-                    float wind = (float)Math.Sin(sp.Drift + age * 2) * S * 2.4f;
+                    float wind = (float)Math.Sin(sp.Drift + age * 1.5) * S * 4.3f;
+                    float flutterRate = 1.2f + sp.Burn * 2;
                     float power = fade * (165 + sp.Burn * 90);
                     for (int j = 1; j <= steps; j++)
                     {
@@ -120,9 +127,18 @@ namespace JuleHygge
                         delta *= growth;
                         float f = j / (float)steps;
                         float flutter = wind * f * (1 - f) * 4;
+                        float curl = flutter * (float)Math.Sin(sp.Drift + j * flutterRate + age * 3);
+                        flutter += curl * .42f;
                         float tx = x - sp.VX * distance + flutter;
-                        float ty = y - (sp.VY - terminal) * distance - terminal * dt * j;
+                        float ty = y - (sp.VY - terminal) * distance - terminal * dt * j + .33f * curl;
                         Filament(lastX, lastY, tx - lastX, ty - lastY, sp.Colour, (int)(power * (1 - .86f * f * f)));
+                        // Flecks of burning metal cool behind the star and break the perfect line.
+                        if (j == 4 && sp.Burn > .76f)
+                        {
+                            float glint = (float)Math.Sin(age * 19 + sp.Drift * 11);
+                            if (glint > 0)
+                                FireGlow(tx + curl, ty + size * 2, size * 1.45f, (int)(210 * glint * fade), 0xffdfa0);
+                        }
                         lastX = tx; lastY = ty;
                     }
                 }

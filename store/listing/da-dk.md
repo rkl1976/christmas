@@ -49,7 +49,7 @@ sne, jul, julehygge, nisser, julemand, julelys, hygge
 
 ## What's new
 
-Nyt indstillingsvindue, tegnet i farverne fra det tema, du har valgt, med alt samlet ét sted. Genvejstaster, der virker fra alle programmer: én tast skjuler alt med det samme og slår lyden fra (praktisk når du deler skærm), andre sender julemanden eller sneploven afsted. Julemanden kaster nu gaver ned, som nisserne henter. Og appen er lettere for din pc: i strømsparetilstand falder sneen kun nederst på skærmen.
+Vælg Nytår eller Vinter direkte i Nyheder. Du kan også slå skiløberne til og fra. Følg nedtællingen under uret, og se fyrværkeriet ved midnat. Børnene leger i sneen, mens skiløberne krydser dine skærme i skiftende rækkefølge.
 
 ## Additional system requirements
 

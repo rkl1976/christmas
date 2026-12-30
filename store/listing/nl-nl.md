@@ -48,7 +48,7 @@ sneeuw, kerst, bureaublad sneeuw, winter, kerstman, kerstverlichting, kabouter
 
 ## What's new
 
-Nieuw instellingenvenster, getekend in de kleuren van het thema dat je hebt gekozen, met alles op één plek. Sneltoetsen die vanuit elk programma werken: één verbergt alles meteen en zet het geluid uit (handig als je je scherm deelt), andere sturen de Kerstman of de sneeuwschuiver op pad. De Kerstman laat nu cadeautjes vallen die de kabouters ophalen. En de app is lichter voor je pc: in de energiebesparende modus valt de sneeuw alleen onder in het scherm.
+Kies in ‘Wat is er nieuw?’ voor Oud en nieuw of Winter. Je kunt ook de langlaufers aan- of uitzetten. Volg het aftellen onder de klok en bekijk het vuurwerk om middernacht. Kinderen spelen in de sneeuw terwijl langlaufers in wisselende volgorde over je schermen glijden.
 
 ## Additional system requirements
 

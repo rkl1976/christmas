@@ -48,7 +48,7 @@ schnee, weihnachten, desktop schnee, winter, weihnachtsmann, lichterkette, wicht
 
 ## What's new
 
-Neues Einstellungsfenster, gezeichnet in den Farben des gewählten Themas, mit allem an einem Ort. Tastenkürzel, die aus jedem Programm funktionieren: Eines blendet sofort alles aus und schaltet den Ton stumm (praktisch, wenn du deinen Bildschirm teilst), andere schicken den Weihnachtsmann oder den Schneepflug los. Der Weihnachtsmann wirft jetzt Geschenke ab, die die Wichtel holen. Und die App schont deinen PC: Im Stromsparmodus fällt der Schnee nur am unteren Bildschirmrand.
+Wähle unter Neuigkeiten Silvester oder Winter. Du kannst auch die Langläufer ein- und ausschalten. Verfolge den Countdown unter der Uhr und sieh dir um Mitternacht das Feuerwerk an. Kinder spielen im Schnee und die Langläufer ziehen in wechselnder Reihenfolge über deine Bildschirme.
 
 ## Additional system requirements
 

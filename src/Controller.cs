@@ -1414,6 +1414,14 @@ namespace JuleHygge
 
         // Another theme was chosen in the menu: the ofrenda is taken down, so a new one is built from its first step
         // the next time De dødes dag is chosen.
+        void SelectTheme(int theme)
+        {
+            if (Cfg.Theme == theme) return;
+            Cfg.Theme = theme;
+            Cfg.Save();
+            ThemeChanged();
+        }
+
         void ThemeChanged()
         {
             FinishRuns();
@@ -1472,7 +1480,7 @@ namespace JuleHygge
             {
                 int theme = i;
                 var it = new ToolStripMenuItem(ThemeNames[i]);
-                it.Click += (s, e) => { if (Cfg.Theme != theme) { Cfg.Theme = theme; Cfg.Save(); ThemeChanged(); } };
+                it.Click += (s, e) => SelectTheme(theme);
                 themes.DropDownItems.Add(it);
             }
             menu.Items.Add(themes);

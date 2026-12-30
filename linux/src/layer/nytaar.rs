@@ -711,20 +711,26 @@ impl Layer {
         let (w, h) = (self.w as f32, self.h as f32);
         for e in st.embers {
             let (x, y) = (e.x - ox, e.y - oy);
-            if x < -20.0 || y < -20.0 || x > w + 20.0 || y > h + 20.0 {
+            let trail = e.trail();
+            let (dx, dy) = trail.unwrap_or_default();
+            let pad = (e.size * 5.0).max(20.0);
+            if x.max(x - dx) < -pad || y.max(y - dy) < -pad || x.min(x - dx) > w + pad || y.min(y - dy) > h + pad {
                 continue;
             }
             let life = if e.holds { (e.life / 0.3).min(1.0) } else { e.life / e.max };
             let a = (255.0 * life.clamp(0.0, 1.0)) as u8;
-            if let (Some((dx, dy)), Some(i)) = (e.trail(), e.colour) {
-                let r = e.size + 2.0;
+            if let (Some((dx, dy)), Some(i)) = (trail, e.colour) {
+                let r = e.size * 4.0 + 2.0;
                 self.mark(x.min(x - dx) - r, y.min(y - dy) - r, dx.abs() + 2.0 * r, dy.abs() + 2.0 * r);
                 let cr = &self.canvas.cr;
                 let col = CONFETTI[i % CONFETTI.len()];
                 cr.move_to((x - dx) as f64, (y - dy) as f64);
                 cr.line_to(x as f64, y as f64);
-                let alpha = (255.0 * (e.life / 1.45).min(1.0)) as u8;
-                stroke(cr, (alpha, col.1, col.2, col.3), (e.size * 0.65).max(1.0) as f64, LineCap::Round);
+                let fade = (e.life / if e.max < 1.1 { 0.35 } else { 1.45 }).min(1.0);
+                let alpha = (255.0 * fade) as u8;
+                stroke(cr, (alpha, col.1, col.2, col.3), (e.size * 0.95).max(1.0) as f64, LineCap::Round);
+                let halo = (e.size * 4.0) as f64;
+                fill_ellipse(cr, (alpha / 9, col.1, col.2, col.3), x as f64 - halo, y as f64 - halo, 2.0 * halo, 2.0 * halo);
             }
             let r = e.size * 1.1;
             self.mark(x - r, y - r, 2.0 * r, 2.0 * r);

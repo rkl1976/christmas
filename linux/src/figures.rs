@@ -32,15 +32,18 @@ pub struct Ember {
     pub size: f32,
     pub colour: Option<usize>,
     pub holds: bool,
+    charge: Option<(f32, f32)>,
+    burn: f32,
     drag: f32,
     gravity: f32,
 }
 
 impl Ember {
     pub fn trail(&self) -> Option<(f32, f32)> {
-        if self.drag <= 0.0 || self.drag >= 1.5 { return None; }
-        let dt = (self.max - self.life).min(0.85);
-        Some((self.vx * dt, (self.vy - self.gravity * dt * 0.5) * dt))
+        if self.burn == 0.0 { return None; }
+        let dt = (self.max - self.life).min(1.92 * self.burn);
+        let reach = (self.drag * dt).exp_m1() / self.drag;
+        Some((self.vx * reach, self.vy * reach - self.gravity / self.drag * (reach - dt)))
     }
 }
 
@@ -381,11 +384,13 @@ impl Figures {
                             let b = o.rect;
                             for i in 0..count {
                                 let lane = (i as f32 + 0.5) / count as f32;
-                                let target = b.x as f32 + b.w as f32 * (0.04 + 0.92 * lane + (self.rng.f() - 0.5) * 0.118);
+                                let across = if wave % 2 == 0 { 0.045 + 0.91 * i as f32 / (count - 1) as f32 } else { lane };
+                                let target = b.x as f32 + b.w as f32 * (across + (self.rng.f() - 0.5) * 0.065);
                                 let spread = if wave % 2 == 0 { 0.55 } else { 1.16 };
                                 let x = b.x as f32 + b.w as f32 * (0.5 + (lane - 0.5) * spread);
                                 let y = b.bottom() as f32 - 4.0 * o.s;
-                                let burst_y = b.y as f32 + b.h as f32 * (0.32 + 0.22 * self.rng.f());
+                                let level = ((i + wave + cue / 4) % 3) as f32;
+                                let burst_y = b.y as f32 + b.h as f32 * (0.21 + 0.18 * level + 0.105 * self.rng.f());
                                 let flight = 1.38 + 0.16 * (i as f32 - (count / 2) as f32).abs() + self.rng.f() * 0.66;
                                 self.rockets.push(Rocket {
                                     x, y, burst_y, scale: o.s, grand: true,
@@ -445,6 +450,7 @@ impl Figures {
                 let (r, k) = (&mut self.rng, s.scale);
                 let life = 1.5 + r.f() * 0.5;
                 self.embers.push(Ember {
+                    charge: None, burn: 0.0,
                     x: s.x + (r.f() - 0.5) * 120.0 * k,
                     y: bottom - (70.0 + r.f() * 20.0) * k,
                     vx: (r.f() - 0.5) * 220.0 * k,
@@ -527,7 +533,7 @@ impl Figures {
     /// The rockets rise, each leaving a short tail of gold sparks, and burst where they were aimed: a round bloom
     /// of sparks in the rocket's colour. Most are thrown out at nearly the same speed and make the shell; the rest
     /// fill it, and a few are silver. The sparks are slowed by the air and sink a little as they fade.
-    fn update_rockets(&mut self, dt: f32) {
+    fn update_rockets(&mut self, dt: f32, screens: usize) {
         let mut i = 0;
         while i < self.rockets.len() {
             let r = &mut self.rockets[i];
@@ -545,6 +551,7 @@ impl Figures {
                 let lag = if grand { step * g.f() } else { 0.0 };
                 let life = if grand { 0.58 + g.f() * 0.38 } else { 0.3 + g.f() * 0.35 };
                 self.embers.push(Ember {
+                    charge: None, burn: 0.0,
                     x: x - vx * lag + (g.f() - 0.5) * 3.0 * scale,
                     y: y - vy * lag + g.f() * 8.0 * scale,
                     vx: (g.f() - 0.5) * 16.0 * scale,
@@ -564,19 +571,24 @@ impl Figures {
             }
             self.rockets.remove(i);
             if grand {
-                let diameter = 0.82 + self.rng.f() * 0.42;
-                for k in 0..136 {
-                    let core = k % 7 == 0;
+                let diameter = 1.15 + self.rng.f() * 0.48;
+                let willow = self.rng.f() < 0.43;
+                let count = if screens >= 3 { 110 } else if screens == 2 { 138 } else { 164 };
+                for k in 0..count {
+                    let core = k % 9 == 0;
                     let a = self.rng.f() * std::f32::consts::TAU;
                     let z = 2.0 * self.rng.f() - 1.0;
                     let speed = if core { 62.0 + 90.0 * self.rng.f() } else { 405.0 + 190.0 * self.rng.f() };
-                    let v = speed * (1.0 - z * z).sqrt() * diameter * scale;
+                    let charge = if k == 1 && self.rng.f() < 0.62 { Some((0.85 + self.rng.f() * 1.18, scale)) } else { None };
+                    let v = speed * (1.0 - z * z).sqrt() * diameter * scale * if charge.is_some() { 0.63 } else { 1.0 };
                     let life = (if core { 3.6 } else { 2.55 }) + self.rng.f() * 1.9;
                     self.embers.push(Ember {
+                        charge, burn: if willow { 0.81 + self.rng.f() * 0.19 } else { 0.52 + self.rng.f() * 0.42 },
                         x, y, vx: a.cos() * v, vy: a.sin() * v, life, max: life,
                         size: (if core { 2.15 } else { 0.91 + 0.83 * self.rng.f() }) * scale,
                         colour: Some(if core { colour } else if k % 3 == 0 { 1 } else { 0 }),
-                        holds: false, drag: 0.86 + 0.42 * self.rng.f(), gravity: (80.0 + self.rng.f() * 65.0) * scale,
+                        holds: false, drag: (if willow { 1.04 } else { 0.89 }) + 0.27 * self.rng.f(),
+                        gravity: (if willow { 128.0 + self.rng.f() * 34.0 } else { 74.0 + self.rng.f() * 37.0 }) * scale,
                     });
                 }
                 continue;
@@ -591,6 +603,7 @@ impl Figures {
                 let life = (if shell { 1.35 } else { 1.0 }) + g.f() * 0.85;
                 let size = (if shell { 3.4 + g.f() * 2.4 } else { 2.4 + g.f() * 1.6 }) * scale;
                 self.embers.push(Ember {
+                    charge: None, burn: 0.0,
                     x,
                     y,
                     vx: a.cos() * v,
@@ -605,10 +618,27 @@ impl Figures {
                 });
             }
         }
+        let mut charges = Vec::new();
         self.embers.retain_mut(|e| {
             e.life -= dt;
             if e.life <= 0.0 {
                 return false;
+            }
+            if e.burn > 0.0 {
+                let decay = (-e.drag * dt).exp();
+                let distance = (1.0 - decay) / e.drag;
+                let terminal = e.gravity / e.drag;
+                e.x += e.vx * distance;
+                e.y += (e.vy - terminal) * distance + terminal * dt;
+                e.vx *= decay;
+                e.vy = (e.vy - terminal) * decay + terminal;
+                if let Some((at, scale)) = e.charge {
+                    if e.max - e.life >= at {
+                        e.charge = None;
+                        charges.push((e.x, e.y, e.vx, e.vy, scale));
+                    }
+                }
+                return true;
             }
             e.x += e.vx * dt;
             e.y += e.vy * dt;
@@ -620,6 +650,21 @@ impl Figures {
             e.vy += e.gravity * dt;
             true
         });
+        for (x, y, vx, vy, scale) in charges {
+            let g = &mut self.rng;
+            for i in 0..38 {
+                let a = (i as f32 + g.f()) * std::f32::consts::PI / 19.0;
+                let z = 2.0 * g.f() - 1.0;
+                let speed = scale * (130.0 + 90.0 * g.f()) * (1.0 - z * z).sqrt();
+                let life = 0.42 + 0.62 * g.f();
+                self.embers.push(Ember {
+                    x, y, vx: vx + a.cos() * speed, vy: vy + a.sin() * speed,
+                    size: (0.75 + 0.72 * g.f()) * scale, life, max: life,
+                    gravity: 95.0 * scale, drag: 1.8, colour: Some(1), holds: false,
+                    charge: None, burn: 0.12 + g.f() * 0.06,
+                });
+            }
+        }
     }
 
     /// Writes a number in sparks, centred on (x, y) in global coordinates and `height` tall, on a screen of scale
@@ -638,19 +683,21 @@ impl Figures {
                         continue;
                     }
                     let g = &mut self.rng;
-                    let lasts = life * (0.85 + g.f() * 0.15);
+                    let fixed = digits.len() == 4;
+                    let lasts = if fixed { life } else { life * (0.85 + g.f() * 0.15) };
                     self.embers.push(Ember {
+                        charge: None, burn: 0.0,
                         x: x0 + col as f32 * pitch,
                         y: y - height / 2.0 + (row as f32 + 0.5) * pitch,
-                        vx: (g.f() - 0.5) * 1.6 * scale,
-                        vy: (g.f() - 0.5) * 1.6 * scale,
+                        vx: if fixed { 0.0 } else { (g.f() - 0.5) * 1.6 * scale },
+                        vy: if fixed { 0.0 } else { (g.f() - 0.5) * 1.6 * scale },
                         life: lasts,
                         max: lasts,
                         size: pitch * 0.42,
                         colour: Some(0),
                         holds: true,
                         drag: 0.0,
-                        gravity: 1.5 * scale,
+                        gravity: if fixed { 0.0 } else { 1.5 * scale },
                     });
                 }
             }
@@ -837,7 +884,7 @@ impl Figures {
         }
         self.update_santa(dt, screens, santa);
         self.update_sparks(dt);
-        self.update_rockets(dt);
+        self.update_rockets(dt, screens.len());
         self.update_plow(dt, screens, plow);
     }
 }
@@ -934,6 +981,7 @@ mod tests {
     fn a_number_is_written_in_sparks_and_goes_out() {
         let mut f = Figures::new(5);
         f.write_in_sparks(2027, (1000.0, 500.0), 140.0, 2.0, 1.0);
+        assert!(f.embers.iter().all(|e| e.vx == 0.0 && e.vy == 0.0 && e.gravity == 0.0 && e.life == 2.0));
         // 2, 0, 2 and 7 have 14, 19, 14 and 11 dots
         assert_eq!(f.embers.len(), 14 + 19 + 14 + 11);
         let (left, right) = f.embers.iter().fold((f32::MAX, f32::MIN), |(l, r), e| (l.min(e.x), r.max(e.x)));

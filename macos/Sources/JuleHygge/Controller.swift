@@ -652,14 +652,16 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
             let b = o.screenBounds
             for i in 0..<count {
                 let lane = (F(i) + 0.5) / F(count)
-                let offset: F = (R() - 0.5) * 0.118
-                let target = b.minX + b.width * (0.04 + 0.92 * lane + offset)
+                let offset: F = (R() - 0.5) * 0.065
+                let across: F = wave % 2 == 0 ? 0.045 + 0.91 * F(i) / F(count - 1) : lane
+                let target = b.minX + b.width * (across + offset)
                 let r = Rocket()
                 r.scale = o.isVirtual ? 1 : o.S
                 let spread: F = wave % 2 == 0 ? 0.55 : 1.16
                 r.x = b.midX + b.width * (lane - 0.5) * spread
                 r.y = b.maxY - 4 * r.scale
-                r.burstY = b.minY + b.height * (0.32 + 0.22 * R())
+                let level = F((i + wave + cue / 4) % 3)
+                r.burstY = b.minY + b.height * (0.21 + 0.18 * level + 0.105 * R())
                 let flight: F = 1.38 + 0.16 * F(abs(i - count / 2)) + R() * 0.66
                 r.vx = (target - r.x) / flight
                 r.vy = (r.burstY - r.y) / flight
@@ -765,18 +767,27 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// fade. Most are thrown out at nearly the same speed and make the shell; the rest fill it, and a few are white.
     private func burst(_ r: Rocket) {
         if r.grand {
-            let diameter: F = 0.82 + R() * 0.42
-            for k in 0..<136 {
-                let core = k % 7 == 0
+            let diameter: F = 1.15 + R() * 0.48
+            let willow = R() < 0.43, pearl = R() < 0.62
+            let count = volleyScreens.count >= 3 ? 110 : (volleyScreens.count == 2 ? 138 : 164)
+            for k in 0..<count {
+                let core = k % 9 == 0
                 let angle = R() * 2 * F.pi
                 let z: F = 2 * R() - 1
-                let speedBase: F = core ? 62 + 90 * R() : 405 + 190 * R()
+                let speedBase: F = core ? 65 + 70 * R() : 425 + 190 * R()
                 let speed = speedBase * sqrt(1 - z * z) * diameter * r.scale
                 let sp = Spark()
                 sp.x = r.x; sp.y = r.burstY
                 sp.vx = cos(angle) * speed; sp.vy = sin(angle) * speed
                 sp.comet = true
-                sp.gravity = (80 + R() * 65) * r.scale; sp.drag = 0.86 + 0.42 * R()
+                sp.gravity = (willow ? 128 + R() * 34 : 74 + R() * 37) * r.scale
+                sp.drag = (willow ? 1.04 : 0.89) + 0.27 * R()
+                sp.burn = willow ? 0.81 + R() * 0.19 : 0.52 + R() * 0.42
+                sp.shellScale = r.scale
+                if k == 1 && pearl {
+                    sp.breakAt = 0.85 + R() * 1.18
+                    sp.vx *= 0.63; sp.vy *= 0.63
+                }
                 sp.max = (core ? 3.6 : 2.55) + R() * 1.9; sp.life = sp.max
                 sp.size = (core ? 2.15 : 0.91 + 0.83 * R()) * r.scale
                 sp.colour = core ? r.colour : (k % 3 == 0 ? 2 : 1)
@@ -914,7 +925,9 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                     // (they hardly move: a number that drifts apart cannot be read)
                     sp.vx = (R() - 0.5) * 1.6 * scale; sp.vy = (R() - 0.5) * 1.6 * scale
                     sp.gravity = 1.5 * scale
-                    sp.max = life * (0.85 + R() * 0.15); sp.life = sp.max
+                    sp.max = life * (0.85 + R() * 0.15)
+                    if digits.count == 4 { sp.vx = 0; sp.vy = 0; sp.gravity = 0; sp.max = life }
+                    sp.life = sp.max
                     sp.size = pitch * 0.42
                     sp.colour = 1; sp.holds = true
                     sparks.append(sp)
@@ -937,7 +950,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         let year = JuleClock.parts(newYearAt).year
         for o in overlays {
             let b = o.screenBounds, s = o.isVirtual ? 1 : o.S
-            writeInSparks(year, x: b.midX, y: b.minY + b.height * 0.3, height: min(150 * s, b.width / 7), life: 9, scale: s)
+            writeInSparks(year, x: b.midX, y: b.minY + b.height * 0.16, height: min(b.height * 0.105, b.width * 0.24 * 7 / 25.1), life: 9, scale: s)
         }
     }
 
@@ -1054,14 +1067,42 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
 
 
     private func updateSparks(_ dt: F) {
+        var charges: [Spark] = []
         sparks.removeAll { sp in
             sp.life -= dt
             if sp.life <= 0 { return true }
+            if sp.comet {
+                let decay = exp(-sp.drag * dt), terminal = sp.gravity / sp.drag
+                let distance = (1 - decay) / sp.drag
+                sp.x += sp.vx * distance
+                sp.y += (sp.vy - terminal) * distance + terminal * dt
+                sp.vx *= decay; sp.vy = (sp.vy - terminal) * decay + terminal
+                if sp.breakAt > 0 && sp.max - sp.life >= sp.breakAt {
+                    sp.breakAt = 0; charges.append(sp)
+                }
+                return false
+            }
             sp.x += sp.vx * dt
             sp.y += sp.vy * dt
             if sp.drag > 0 { let k = exp(-sp.drag * dt); sp.vx *= k; sp.vy *= k }
             sp.vy += (sp.gravity >= 0 ? sp.gravity : 12 * santaScale) * dt
             return false
+        }
+        for parent in charges {
+            let scale = parent.shellScale
+            for i in 0..<38 {
+                let a = (F(i) + R()) * F.pi / 19
+                let z: F = 2 * R() - 1
+                let v = scale * (130 + 90 * R()) * sqrt(1 - z * z)
+                let sp = Spark()
+                sp.x = parent.x; sp.y = parent.y
+                sp.vx = parent.vx + cos(a) * v; sp.vy = parent.vy + sin(a) * v
+                sp.comet = true; sp.colour = 2; sp.drag = 1.8; sp.gravity = 95 * scale
+                sp.size = (0.75 + R() * 0.72) * scale
+                sp.max = 0.42 + R() * 0.62; sp.life = sp.max
+                sp.burn = 0.12 + R() * 0.06
+                sparks.append(sp)
+            }
         }
         updateRockets(dt)
     }

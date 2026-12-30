@@ -25,16 +25,17 @@ jobs:
           printf '%s\n' Theme=4 Sound=0 Santa=1 AutoUpdate=0 FirstRun=2026-12-01 > "$JULE_SETTINGS"
           build/JuleHygge.app/Contents/MacOS/JuleHygge --fireworks-preview="$RUNNER_TEMP/frames"
           test "$(find "$RUNNER_TEMP/frames" -name '*.png' | wc -l)" -eq 330
-      - name: Encode and check preview
-        run: |
-          if ! command -v ffmpeg >/dev/null; then HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg; fi
-          ffmpeg -loglevel error -framerate 30 -i "$RUNNER_TEMP/frames/%04d.png" -c:v libx264 -pix_fmt yuv420p -crf 16 -movflags +faststart fireworks.mp4
-          ffmpeg -loglevel error -i fireworks.mp4 -vf "select='eq(n,27)+eq(n,75)+eq(n,120)+eq(n,162)+eq(n,201)+eq(n,249)',scale=640:-1,tile=2x3" -frames:v 1 preview.jpg
-          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 fireworks.mp4)" = 330
+          mkdir samples
+          for i in 0027 0075 0120 0162 0201 0249; do cp "$RUNNER_TEMP/frames/$i.png" samples/; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-fireworks-samples
+          path: macos/samples
+          if-no-files-found: error
+      - name: Encode with AVFoundation
+        run: swift tools/encode-fireworks.swift "$RUNNER_TEMP/frames" "$PWD/fireworks.mp4"
       - uses: actions/upload-artifact@v7
         with:
           name: mac-fireworks-preview
-          path: |
-            macos/fireworks.mp4
-            macos/preview.jpg
+          path: macos/fireworks.mp4
           if-no-files-found: error

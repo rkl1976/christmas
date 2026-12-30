@@ -1171,6 +1171,7 @@ impl Controller {
                 kite: self.cfg.kite,
                 nytaar,
                 rockets: &self.figures.rockets,
+                clouds: &self.figures.clouds,
                 embers: &self.figures.embers,
                 clock,
                 clock_key,

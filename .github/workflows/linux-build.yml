@@ -152,12 +152,14 @@ jobs:
           # and the street sweeper; and once more with midnight six seconds after the start (JULE_NYTAAR_OM): the
           # guests round the clock, the big volley and the new year's number in sparks
           printf 'Theme=4\nOfrendaSeconds=39600\nSnowLevel=1\nNisseCount=8\n' > "$RUNNER_TEMP/nytaar.ini"
-          for shot in nytaar nytaar-midnat; do
-            om=""; extra="--santa --plow=1"
+          for shot in nytaar nytaar-midnat nytaar-launch nytaar-finale; do
+            om=""; extra="--santa --plow=1"; at=10
+            if [ "$shot" = nytaar-launch ]; then at=1; extra="--santa"; fi
+            if [ "$shot" = nytaar-finale ]; then at=6; extra="--santa"; fi
             if [ "$shot" = nytaar-midnat ]; then om=6; extra=""; fi
             set +e
             # (through env: a variable that comes out of an expansion is not read as an assignment by the shell)
-            env JULE_SETTINGS="$RUNNER_TEMP/nytaar.ini" JULE_DEEPSNOW=1 ${om:+JULE_NYTAAR_OM=$om} xvfb-run -a -s "-screen 0 1920x1080x24" timeout 17 build/JuleHygge $extra --snapshot="$RUNNER_TEMP/shots-$shot,10"
+            env JULE_SETTINGS="$RUNNER_TEMP/nytaar.ini" JULE_DEEPSNOW=1 ${om:+JULE_NYTAAR_OM=$om} xvfb-run -a -s "-screen 0 1920x1080x24" timeout 17 build/JuleHygge $extra --snapshot="$RUNNER_TEMP/shots-$shot,$at"
             code=$?
             set -e
             [ "$code" = 124 ] || exit 1
@@ -242,6 +244,8 @@ jobs:
             linux/build/screen0-halloween-spoegelser.png
             linux/build/screen0-nytaar.png
             linux/build/screen0-nytaar-midnat.png
+            linux/build/screen0-nytaar-launch.png
+            linux/build/screen0-nytaar-finale.png
             linux/build/screen0-karneval.png
             linux/build/screen0-karneval-rhein.png
             linux/build/screen0-alfer.png

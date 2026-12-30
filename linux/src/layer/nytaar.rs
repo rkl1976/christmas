@@ -709,28 +709,79 @@ impl Layer {
     pub(super) fn draw_embers(&mut self, st: &SceneState) {
         let (ox, oy) = (self.rect.x as f32, self.rect.y as f32);
         let (w, h) = (self.w as f32, self.h as f32);
+        for p in st.clouds {
+            let (x, y) = (p.x - ox, p.y - oy);
+            let radius = (64.0 + p.age * 67.0) * p.scale;
+            let pad = 2.5 * radius;
+            if x < -pad || y < -pad || x > w + pad || y > h + pad { continue; }
+            self.mark(x - pad, y - pad, pad * 2.0, pad * 2.0);
+            let cr = &self.canvas.cr;
+            let mut light = 0.0;
+            for near in st.clouds.iter().filter(|q| q.age < 0.85) {
+                let d = (near.x - p.x).hypot(near.y - p.y) / (320.0 * p.scale);
+                light += (-4.2 * near.age).exp() / (1.0 + d * d);
+            }
+            let alpha = ((1.0 - p.age / 4.4) * (9.0 + 26.0 * light.min(1.0))) as u8;
+            for i in 0..7 {
+                let angle = p.x * 0.07 + i as f32 * 2.4 + p.age * 0.11;
+                let offset = radius * (0.18 + (i % 5) as f32 * 0.14);
+                let px = x + angle.cos() * offset + p.age * 23.0 * p.scale;
+                let py = y + angle.sin() * offset * 0.7 - p.age * 19.0 * p.scale;
+                glow(cr, (alpha, 255, 213, 155), px as f64, py as f64, radius as f64 * 0.65);
+            }
+            if p.age < 0.72 {
+                glow(cr, ((255.0 * (-5.4 * p.age).exp()) as u8, 255, 231, 173), x as f64, y as f64, (98.0 + 190.0 * p.age as f64) * p.scale as f64);
+            }
+        }
         for e in st.embers {
             let (x, y) = (e.x - ox, e.y - oy);
-            let trail = e.trail();
-            let (dx, dy) = trail.unwrap_or_default();
-            let pad = (e.size * 5.0).max(20.0);
-            if x.max(x - dx) < -pad || y.max(y - dy) < -pad || x.min(x - dx) > w + pad || y.min(y - dy) > h + pad {
+            if let (Some(points), Some(colour)) = (e.trail(), e.colour) {
+                let (mut l, mut t, mut r, mut b) = (x, y, x, y);
+                for (dx, dy) in points {
+                    l = l.min(x - dx);
+                    t = t.min(y - dy);
+                    r = r.max(x - dx);
+                    b = b.max(y - dy);
+                }
+                let pad = 4.0 * e.size + 2.0;
+                if r < -pad || b < -pad || l > w + pad || t > h + pad { continue; }
+                self.mark(l - pad, t - pad, r - l + 2.0 * pad, b - t + 2.0 * pad);
+                let cr = &self.canvas.cr;
+                let age = e.max - e.life;
+                let pearl = e.max < 1.1;
+                let mut fade = (e.life / if pearl { 0.35 } else { 1.45 }).min(1.0);
+                if colour == 3 { fade *= (0.2 + age * 0.55).min(1.0); }
+                let phase = e.max * 37.0 + e.size * 11.0;
+                cr.set_operator(cairo::Operator::Add);
+                for band in 0..4 {
+                    let part = &points[band * 3..=band * 3 + 3];
+                    cr.move_to((x - part[0].0) as f64, (y - part[0].1) as f64);
+                    for &(dx, dy) in &part[1..] {
+                        cr.line_to((x - dx) as f64, (y - dy) as f64);
+                    }
+                    let f = band as f32;
+                    let energy = 0.91 + 0.09 * (phase + (age - 0.25 * f) * 17.0).sin();
+                    let a = (255.0 * fade * energy * (1.0 - f * 0.205)) as u8;
+                    let tint = if colour == 3 { (a, 62, 126, 255) }
+                        else if pearl || band == 0 { (a, 255, 250, 229) }
+                        else if band == 3 { (a, 254, 156, 59) }
+                        else { (a, 255, 213, 132) };
+                    stroke(cr, tint, (e.size * (1.19 - f * 0.21)).max(0.67) as f64, LineCap::Round);
+                }
+                let radius = e.size as f64;
+                let halo = if colour == 3 { (62, 126, 255) } else { (255, 194, 109) };
+                glow(cr, ((130.0 * fade) as u8, halo.0, halo.1, halo.2), x as f64, y as f64, 4.0 * radius);
+                fill_ellipse(cr, ((255.0 * fade) as u8, 255, 250, 229), x as f64 - radius, y as f64 - radius, 2.0 * radius, 2.0 * radius);
+                cr.set_operator(cairo::Operator::Over);
                 continue;
             }
+            let pad = (e.size * 5.0).max(20.0);
+            if x < -pad || y < -pad || x > w + pad || y > h + pad { continue; }
             let life = if e.holds { (e.life / 0.3).min(1.0) } else { e.life / e.max };
             let a = (255.0 * life.clamp(0.0, 1.0)) as u8;
-            if let (Some((dx, dy)), Some(i)) = (trail, e.colour) {
-                let r = e.size * 4.0 + 2.0;
-                self.mark(x.min(x - dx) - r, y.min(y - dy) - r, dx.abs() + 2.0 * r, dy.abs() + 2.0 * r);
-                let cr = &self.canvas.cr;
-                let col = CONFETTI[i % CONFETTI.len()];
-                cr.move_to((x - dx) as f64, (y - dy) as f64);
-                cr.line_to(x as f64, y as f64);
-                let fade = (e.life / if e.max < 1.1 { 0.35 } else { 1.45 }).min(1.0);
-                let alpha = (255.0 * fade) as u8;
-                stroke(cr, (alpha, col.1, col.2, col.3), (e.size * 0.95).max(1.0) as f64, LineCap::Round);
-                let halo = (e.size * 4.0) as f64;
-                fill_ellipse(cr, (alpha / 9, col.1, col.2, col.3), x as f64 - halo, y as f64 - halo, 2.0 * halo, 2.0 * halo);
+            if e.colour.is_none() && e.max >= 0.58 {
+                self.mark(x - pad, y - pad, 2.0 * pad, 2.0 * pad);
+                glow(&self.canvas.cr, (a / 2, 255, 175, 70), x as f64, y as f64, 3.8 * e.size as f64);
             }
             let r = e.size * 1.1;
             self.mark(x - r, y - r, 2.0 * r, 2.0 * r);
@@ -752,6 +803,22 @@ impl Layer {
         for rocket in st.rockets {
             let (x, y, k) = (rocket.x - ox, rocket.y - oy, 7.0 * rocket.scale);
             if x < -20.0 || y < -20.0 || x > w + 20.0 || y > h + 20.0 {
+                continue;
+            }
+            if rocket.grand {
+                let (dx, dy) = rocket.tail();
+                if dy == 0.0 { continue; }
+                let pad = rocket.scale * 24.0;
+                self.mark(x.min(x - dx) - pad, y.min(y - dy) - pad, dx.abs() + 2.0 * pad, dy.abs() + 2.0 * pad);
+                let cr = &self.canvas.cr;
+                for i in 0..5 {
+                    let f = i as f32 / 5.0;
+                    cr.move_to((x - dx * f) as f64, (y - dy * f) as f64);
+                    cr.line_to((x - dx * (f + 0.2)) as f64, (y - dy * (f + 0.2)) as f64);
+                    stroke(cr, ((255.0 * (1.0 - f)) as u8, 255, 213, 132), ((3.1 - 2.2 * f) * rocket.scale) as f64, LineCap::Round);
+                }
+                glow(cr, (140, 255, 175, 70), x as f64, y as f64, pad as f64);
+                glow(cr, WHITE, x as f64, y as f64, k as f64);
                 continue;
             }
             self.mark(x - k, y - k, 2.0 * k, 2.0 * k);

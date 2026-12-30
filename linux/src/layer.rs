@@ -108,6 +108,7 @@ pub struct SceneState<'a> {
     /// New Year's rockets on their way up and the sparks of their bursts (and of the numbers written in sparks),
     /// in global coordinates.
     pub rockets: &'a [Rocket],
+    pub clouds: &'a [crate::figures::FireCloud],
     pub embers: &'a [Ember],
     /// What New Year's clock shows: the hour hand's and the minute hand's turn (0..1 round the face), and the
     /// second hand's in the last minute before midnight. `clock_key` changes whenever a hand has moved enough to
@@ -1226,6 +1227,7 @@ mod tests {
             kite: false,
             nytaar: false,
             rockets: &[],
+            clouds: &[],
             embers: &[],
             clock: (0.0, 0.0, None),
             clock_key: 0,
@@ -1649,6 +1651,7 @@ mod tests {
                 snow_amount: 2.0,
                 snowman_stage: 12,
                 rockets: &f.rockets,
+                clouds: &f.clouds,
                 embers: &f.embers,
                 clock: (turn / 12.0, turn.fract(), (i > 600).then_some((t * 3.0).fract())),
                 clock_key: (t * 3.0) as i32,

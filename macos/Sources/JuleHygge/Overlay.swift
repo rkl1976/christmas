@@ -1184,11 +1184,11 @@ final class ScreenOverlay {
     // ------------------------------------------------------------------ julemanden og gnister
     private func renderSparks() {
         let ox = screenBounds.minX, oy = screenBounds.minY
-        let fire = fireCanvas.image(c.sparks, bounds: screenBounds, scale: backingScale)
+        let fire = fireCanvas.image(c.sparks, rockets: c.rockets, clouds: c.fireClouds, time: c.time, bounds: screenBounds, scale: backingScale)
         fireLayer.contents = fire
         fireLayer.isHidden = fire == nil
         sparkPool.begin()
-        for sp in c.sparks where !sp.comet {
+        for sp in c.sparks where !sp.comet && !sp.exhaust {
             let x = sp.x - ox, y = sp.y - oy
             if x < -20 || y < -20 || x > W + 20 || y > H + 20 { continue }
             let life = sp.star ? min(1, sp.life) : sp.holds ? min(1, sp.life / 0.3) : sp.life / sp.max
@@ -1205,7 +1205,7 @@ final class ScreenOverlay {
             }
         }
         // New Year's rockets on their way up: a bright point (their tails are sparks)
-        for r in c.rockets {
+        for r in c.rockets where !r.grand {
             let x = r.x - ox, y = r.y - oy
             if x < -20 || y < -20 || x > W + 20 || y > H + 20 { continue }
             sparkPool.add(images.whiteGlint, x: x, y: y, w: 14 * r.scale, h: 14 * r.scale, opacity: 1)

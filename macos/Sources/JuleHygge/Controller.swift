@@ -93,7 +93,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     static let nytaarTitles: [String: String] = [
         "Snevejr": "Konfetti", "Snemængde": "Mængde af konfetti", "Let sne": "Lidt konfetti", "Snestorm": "Konfettistorm",
         "Sne i bunden af skærmen": "Konfetti i bunden af skærmen", "Sne på vinduerne": "Konfetti, stjernekastere og bordbomber på vinduerne",
-        "Snemand": "Ur med pynt", "Julemanden": "Raketter", "Send julemanden afsted nu!": "Send raketter op nu!",
+        "Snemand": "Ur med pynt", "Julemanden": "Raketter", "Send julemanden afsted nu!": "Start stort fyrværkeri",
         "Lyd: bjælder og jingle når julemanden flyver": "Lyd: melodi til raketterne og klokkeslag ved midnat",
         "Nisser": "Festgæster", "Antal nisser pr. skærm": "Antal gæster pr. skærm",
         "Fra - fuld sne på hele skærmen": "Fra - konfetti på hele skærmen", "Til - sne kun nederst, stille blæser": "Til - konfetti kun nederst, stille blæser",
@@ -521,8 +521,12 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
 
     // ------------------------------------------------------------------ julemanden
     /// Sends Santa over a random screen, or over `screen` only (e.g. the camera scene).
-    func launchSanta(on screen: ScreenOverlay? = nil) {
+    func launchSanta(on screen: ScreenOverlay? = nil, automatic: Bool = false) {
         guard !winter else { return }
+        if theme == .nytaar && !automatic {
+            if !santaActive || !grandVolley { launchVolley(on: screen, seconds: 11, grand: true) }
+            return
+        }
         if santaActive || overlays.isEmpty { return }
         // (carnival's truck and its street sweepers share the ground: never both at once)
         if theme == .karneval && plow.active { return }
@@ -584,7 +588,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                 santaNext -= dt
                 if santaNext <= 0 {
                     // while the desktop is paused for the camera, Santa visits the meeting instead
-                    if screensPausedForCamera, let v = virtualScene { launchSanta(on: v) } else { launchSanta() }
+                    if screensPausedForCamera, let v = virtualScene { launchSanta(on: v, automatic: true) } else { launchSanta(automatic: true) }
                     santaNext = 60 + R() * 120
                 }
             }
@@ -637,15 +641,49 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     // second or two (never a flash, and nothing below the top band). The volley keeps Santa's schedule, his menu
     // items and his switch, and counts as "Santa is flying" for the frame rate and the tune.
     var rockets: [Rocket] = []
+    private var grandVolley = false
+    private var nextFan = 0
+    private let fanTimes: [F] = [0, 1.38, 2.26, 3.47]
+
+    private func launchFan(_ cue: Int) {
+        let wave = cue % 4
+        let count = wave == 1 ? 4 : wave == 2 ? 3 : 5
+        for o in volleyScreens {
+            let b = o.screenBounds
+            for i in 0..<count {
+                let lane = (F(i) + 0.5) / F(count)
+                let offset: F = (R() - 0.5) * 0.065
+                let across: F = wave % 2 == 0 ? 0.045 + 0.91 * F(i) / F(count - 1) : lane
+                let target = b.minX + b.width * (across + offset)
+                let r = Rocket()
+                r.scale = o.isVirtual ? 1 : o.S
+                let spread: F = wave % 2 == 0 ? 0.55 : 1.16
+                r.x = b.midX + b.width * (lane - 0.5) * spread
+                r.y = b.maxY - 4 * r.scale
+                let level = F((i + wave + cue / 4) % 3)
+                r.burstY = b.minY + b.height * (0.21 + 0.18 * level + 0.105 * R())
+                let flight: F = 1.38 + 0.16 * F(abs(i - count / 2)) + R() * 0.66
+                r.vx = (target - r.x) / flight
+                r.vy = (r.burstY - r.y) / flight
+                r.grand = true
+                r.colour = wave == 0 ? 3 : 4
+                r.sway = R() * 6.28
+                rockets.append(r)
+            }
+        }
+    }
+
     private var volleyScreens: [ScreenOverlay] = []
     private var volleyLength: Double = 0, volleyNext: F = 0, volleyGap: F = 0.85
 
     /// Starts a volley over `screen` only (the camera's scene) or over every real screen, lasting `seconds`;
     /// `gap` is the average time between two rockets on one screen.
-    private func launchVolley(on screen: ScreenOverlay?, seconds: Double, gap: F = 0.85) {
+    private func launchVolley(on screen: ScreenOverlay?, seconds: Double, gap: F = 0.85, grand: Bool = false) {
         let screens = screen.map { [$0] } ?? overlays.filter { !$0.isVirtual }
         guard !screens.isEmpty else { return }
         volleyScreens = screens
+        grandVolley = grand
+        nextFan = 0
         volleyLength = seconds
         volleyGap = gap
         volleyNext = 0.3
@@ -664,7 +702,12 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
 
     private func updateVolley(_ dt: F) {
         santaPhase += dt
-        if Double(santaPhase) < volleyLength {
+        if grandVolley && Double(santaPhase) < volleyLength {
+            while santaPhase >= F(nextFan / 4 * 11) + fanTimes[nextFan % 4] {
+                launchFan(nextFan)
+                nextFan += 1
+            }
+        } else if Double(santaPhase) < volleyLength {
             volleyNext -= dt
             while volleyNext <= 0 {
                 volleyNext += volleyGap * (0.45 + R() * 1.1) / F(volleyScreens.count)
@@ -680,7 +723,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                 r.colour = 1 + Int(R() * F(Theme.confettiColours.count)) % Theme.confettiColours.count
                 rockets.append(r)
             }
-        } else if rockets.isEmpty && Double(santaPhase) > volleyLength + 2.5 {
+        } else if rockets.isEmpty && Double(santaPhase) >= volleyLength + (grandVolley ? 0 : 2.5) {
             santaActive = false
             santaNext = 60 + R() * 120
             volleyScreens = []
@@ -691,9 +734,11 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     private func updateRockets(_ dt: F) {
         guard !rockets.isEmpty else { return }
         rockets.removeAll { r in
-            r.y += r.vy * dt
+            let step = r.grand ? min(dt, (r.burstY - r.y) / r.vy) : dt
+            r.y += r.vy * step
+            r.x += r.vx * step
             r.x += sin(r.sway + r.y * 0.012) * 14 * r.scale * dt
-            r.trail += dt * 48
+            r.trail += dt * (r.grand ? 80 : 48)
             while r.trail >= 1 {
                 r.trail -= 1
                 let sp = Spark()
@@ -702,6 +747,13 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                 sp.max = 0.3 + R() * 0.35; sp.life = sp.max
                 sp.size = (1.6 + R() * 1.6) * r.scale
                 sp.gold = true
+                if r.grand {
+                    let lag = R() * step
+                    sp.x -= r.vx * lag
+                    sp.y -= r.vy * lag
+                    sp.max = 0.58 + 0.38 * R()
+                    sp.life = sp.max
+                }
                 sp.gravity = 60 * r.scale
                 sparks.append(sp)
             }
@@ -714,6 +766,35 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// One burst: a round bloom of sparks in the rocket's colour, slowed by the air and sinking a little as they
     /// fade. Most are thrown out at nearly the same speed and make the shell; the rest fill it, and a few are white.
     private func burst(_ r: Rocket) {
+        if r.grand {
+            let diameter: F = 1.15 + R() * 0.48
+            let willow = R() < 0.43, pearl = R() < 0.62
+            let count = volleyScreens.count >= 3 ? 110 : (volleyScreens.count == 2 ? 138 : 164)
+            for k in 0..<count {
+                let core = k % 9 == 0
+                let angle = R() * 2 * F.pi
+                let z: F = 2 * R() - 1
+                let speedBase: F = core ? 65 + 70 * R() : 425 + 190 * R()
+                let speed = speedBase * sqrt(1 - z * z) * diameter * r.scale
+                let sp = Spark()
+                sp.x = r.x; sp.y = r.burstY
+                sp.vx = cos(angle) * speed; sp.vy = sin(angle) * speed
+                sp.comet = true
+                sp.gravity = (willow ? 128 + R() * 34 : 74 + R() * 37) * r.scale
+                sp.drag = (willow ? 1.04 : 0.89) + 0.27 * R()
+                sp.burn = willow ? 0.81 + R() * 0.19 : 0.52 + R() * 0.42
+                sp.shellScale = r.scale
+                if k == 1 && pearl {
+                    sp.breakAt = 0.85 + R() * 1.18
+                    sp.vx *= 0.63; sp.vy *= 0.63
+                }
+                sp.max = (core ? 3.6 : 2.55) + R() * 1.9; sp.life = sp.max
+                sp.size = (core ? 2.15 : 0.91 + 0.83 * R()) * r.scale
+                sp.colour = core ? r.colour : (k % 3 == 0 ? 2 : 1)
+                sparks.append(sp)
+            }
+            return
+        }
         let n = 64
         for k in 0..<n {
             let a = 2 * F.pi * (F(k) + R()) / F(n)
@@ -817,7 +898,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         }
         if cfg.santa {
             santaActive = false
-            launchVolley(on: screensPausedForCamera ? virtualScene : nil, seconds: 46, gap: 0.5)
+            launchVolley(on: screensPausedForCamera ? virtualScene : nil, seconds: 55, gap: 0.5, grand: true)
         }
     }
 
@@ -844,7 +925,9 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                     // (they hardly move: a number that drifts apart cannot be read)
                     sp.vx = (R() - 0.5) * 1.6 * scale; sp.vy = (R() - 0.5) * 1.6 * scale
                     sp.gravity = 1.5 * scale
-                    sp.max = life * (0.85 + R() * 0.15); sp.life = sp.max
+                    sp.max = life * (0.85 + R() * 0.15)
+                    if digits.count == 4 { sp.vx = 0; sp.vy = 0; sp.gravity = 0; sp.max = life }
+                    sp.life = sp.max
                     sp.size = pitch * 0.42
                     sp.colour = 1; sp.holds = true
                     sparks.append(sp)
@@ -867,7 +950,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         let year = JuleClock.parts(newYearAt).year
         for o in overlays {
             let b = o.screenBounds, s = o.isVirtual ? 1 : o.S
-            writeInSparks(year, x: b.midX, y: b.minY + b.height * 0.3, height: min(150 * s, b.width / 7), life: 9, scale: s)
+            writeInSparks(year, x: b.midX, y: b.minY + b.height * 0.16, height: min(b.height * 0.105, b.width * 0.24 * 7 / 25.1), life: 9, scale: s)
         }
     }
 
@@ -984,14 +1067,42 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
 
 
     private func updateSparks(_ dt: F) {
+        var charges: [Spark] = []
         sparks.removeAll { sp in
             sp.life -= dt
             if sp.life <= 0 { return true }
+            if sp.comet {
+                let decay = exp(-sp.drag * dt), terminal = sp.gravity / sp.drag
+                let distance = (1 - decay) / sp.drag
+                sp.x += sp.vx * distance
+                sp.y += (sp.vy - terminal) * distance + terminal * dt
+                sp.vx *= decay; sp.vy = (sp.vy - terminal) * decay + terminal
+                if sp.breakAt > 0 && sp.max - sp.life >= sp.breakAt {
+                    sp.breakAt = 0; charges.append(sp)
+                }
+                return false
+            }
             sp.x += sp.vx * dt
             sp.y += sp.vy * dt
             if sp.drag > 0 { let k = exp(-sp.drag * dt); sp.vx *= k; sp.vy *= k }
             sp.vy += (sp.gravity >= 0 ? sp.gravity : 12 * santaScale) * dt
             return false
+        }
+        for parent in charges {
+            let scale = parent.shellScale
+            for i in 0..<38 {
+                let a = (F(i) + R()) * F.pi / 19
+                let z: F = 2 * R() - 1
+                let v = scale * (130 + 90 * R()) * sqrt(1 - z * z)
+                let sp = Spark()
+                sp.x = parent.x; sp.y = parent.y
+                sp.vx = parent.vx + cos(a) * v; sp.vy = parent.vy + sin(a) * v
+                sp.comet = true; sp.colour = 2; sp.drag = 1.8; sp.gravity = 95 * scale
+                sp.size = (0.75 + R() * 0.72) * scale
+                sp.max = 0.42 + R() * 0.62; sp.life = sp.max
+                sp.burn = 0.12 + R() * 0.06
+                sparks.append(sp)
+            }
         }
         updateRockets(dt)
     }

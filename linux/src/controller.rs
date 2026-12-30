@@ -685,7 +685,7 @@ impl Controller {
                     }
                     if self.cfg.santa {
                         self.figures.nytaar = true;
-                        self.figures.launch_volley(&screens, 46.0, 0.5);
+                        self.figures.firework_show(&screens, 5);
                     }
                 }
                 crate::new_year::Moment::Jump => self.elf_party(),
@@ -698,8 +698,8 @@ impl Controller {
     fn write_year(&mut self, screens: &[ScreenInfo], year: i32) {
         for sc in screens {
             let (b, s) = (sc.rect, sc.s);
-            let at = (b.x as f32 + b.w as f32 / 2.0, b.y as f32 + b.h as f32 * 0.3);
-            self.figures.write_in_sparks(year, at, (150.0 * s).min(b.w as f32 / 7.0), 9.0, s);
+            let at = (b.x as f32 + b.w as f32 / 2.0, b.y as f32 + b.h as f32 * 0.16);
+            self.figures.write_in_sparks(year, at, (b.h as f32 * 0.105).min(b.w as f32 * 0.24 * 7.0 / 25.1), 9.0, s);
         }
     }
 

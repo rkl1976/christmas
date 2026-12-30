@@ -347,8 +347,15 @@ namespace JuleHygge
         }
 
         // ------------------------------------------------------------------ én frame
-        public void Frame(float dt)
+        // Both passes of the self-check must render the same instant, even across a second boundary.
+        DateTime frameClock;
+        double frameCountdown;
+        bool fireReady;
+        int behindFrom;
+        public void Frame(float dt, bool overlap)
         {
+            fireReady = false;
+            if (c.Nytaar) { frameClock = c.ClockNow; frameCountdown = c.NewYearLeft; }
             var fs = c.FullscreenRect;
             bool fullscreen = !fs.IsEmpty && fs.Contains(ScreenBounds);
             // With "pause on fullscreen" off, a fullscreen app hides the taskbar, so the snow piles up at the
@@ -394,9 +401,34 @@ namespace JuleHygge
             P(2);
 
             // behind the pile
-            int behindFrom = dirty.Count;
+            behindFrom = dirty.Count;
             DrawLedgeExtras();
-            DrawSantaAndSparks();
+            if (overlap)
+            {
+                // Flush on the UI thread. Workers only touch this screen's own DIB.
+                g.Flush(FlushIntention.Sync);
+                Mark(0, 0, W, H);
+                fireReady = true;
+                return;
+            }
+            if (c.Nytaar) DrawFireworkTrails(ScreenBounds.X, ScreenBounds.Y);
+            FinishFrame(dt);
+        }
+
+        public void PaintFireFrame()
+        {
+            if (fireReady) PaintFirePixels(ScreenBounds.X, ScreenBounds.Y);
+        }
+
+        public void FinishFireFrame(float dt)
+        {
+            if (fireReady) FinishFrame(dt);
+        }
+
+        void FinishFrame(float dt)
+        {
+            var cleared = prevDirty;
+            DrawSantaAndSparks(false);
             if (IsPrimary && cfg.Kite && c.Autumn) DrawKite(dt); else kiteSet = false;
             if (IsPrimary && cfg.Snowman) DrawSnowman(); else SnowmanPos = PointF.Empty;
             behindPile.Clear();
@@ -413,6 +445,7 @@ namespace JuleHygge
             P(5);
             DrawSnow();
             P(6);
+            CaptureFireworks();
             CheckFrame();
             PresentRegions(cleared, dirty, keptChanged, slabs);
             P(7);
@@ -745,8 +778,11 @@ namespace JuleHygge
             uint* buf = (uint*)pixels.ToPointer();
             // (in power-save mode they fade in over the top of the band, as the flakes do)
             float top = Band ? BandTop : -1000f, fadeLen = 90 * S;
+            bool sparse = c.WideShow;
+            int index = 0;
             foreach (var f in flakes)
             {
+                if (sparse && (index++ & 3) != 0) continue;
                 float size = f.R * 2.6f;
                 if (f.Y < -size || f.Y < top) continue;
                 int a = Band ? (int)(f.A * Math.Min(1f, (f.Y - top) / fadeLen)) : f.A;
@@ -1111,11 +1147,26 @@ namespace JuleHygge
         float FlyerTop { get { return c.Autumn ? 150 : 135; } }
         float FlyerBottom { get { return c.Halloween ? 82 : 60; } }
 
-        void DrawSantaAndSparks()
+        readonly string fireworksOutput = Environment.GetEnvironmentVariable("JULE_FIREWORK_SNAPSHOTS");
+        int fireworksShot;
+        void CaptureFireworks()
+        {
+            if (string.IsNullOrEmpty(fireworksOutput) || !IsPrimary || !c.Nytaar || !c.SantaActive) return;
+            int shot = c.SantaPhase < 1 ? 0 : c.SantaPhase < 4 ? 1 : c.SantaPhase < 6.7 ? 2 : c.SantaPhase < 8 ? 3 : 4;
+            if (shot <= fireworksShot) return;
+            fireworksShot = shot;
+            g.Flush();
+            System.IO.Directory.CreateDirectory(fireworksOutput);
+            canvas.Save(System.IO.Path.Combine(fireworksOutput, "fireworks-" + shot + ".png"), ImageFormat.Png);
+        }
+
+        void DrawSantaAndSparks(bool includeTrails = true)
         {
             float ox = ScreenBounds.X, oy = ScreenBounds.Y;
+            if (includeTrails && c.Nytaar) DrawFireworkTrails(ox, oy);
             foreach (var sp in c.Sparks)
             {
+                if (sp.Comet) continue;
                 float x = sp.X - ox, y = sp.Y - oy;
                 if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
                 float life = sp.Star ? Math.Min(1f, sp.Life) : sp.Holds ? Math.Min(1f, sp.Life / 0.3f) : sp.Life / sp.Max;
@@ -1154,6 +1205,15 @@ namespace JuleHygge
             {
                 float x = r.X - ox, y = r.Y - oy, k = 7 * r.Scale;
                 if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+                if (r.Grand)
+                {
+                    float dx = -r.VX * .075f, dy = -r.VY * .075f;
+                    Mark(Math.Min(x, x + dx) - 3 * k, y - 3 * k, Math.Abs(dx) + 6 * k, dy + 6 * k);
+                    Filament(x, y, dx, dy, 1, 200);
+                    FireGlow(x, y, k * 2.7f, 68, 0xffb440);
+                    FireGlow(x, y, k * .8f, 255, 0xfffbee);
+                    continue;
+                }
                 Mark(x - k, y - k, 2 * k, 2 * k);
                 using (var b = new SolidBrush(Color.White))
                 using (var p = new Pen(Color.White, 1f))

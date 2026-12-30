@@ -56,7 +56,7 @@ namespace JuleHygge
 
         void DrawClockSign()
         {
-            string caption = ClockCaption(c.NewYearLeft);
+            string caption = ClockCaption(frameCountdown);
             if (caption != clockCaption)
             {
                 if (clockSign != null) clockSign.Dispose();
@@ -259,7 +259,7 @@ namespace JuleHygge
                 float r0 = r - (big ? 11 : 8.5f), r1 = r - 5.5f, s = (float)Math.Sin(a), co = (float)Math.Cos(a);
                 Line(PartyInk, big ? 2.2f : 1.1f, s * r0, cy - co * r0, s * r1, cy - co * r1, true);
             }
-            DateTime now = c.ClockNow;
+            DateTime now = frameClock;
             float second = now.Second, minute = now.Minute + second / 60, hour = now.Hour % 12 + minute / 60;
             ClockHand(cy, hour / 12, 13.5f, 3, PartyInk, 3);
             ClockHand(cy, minute / 60, 20.5f, 2, PartyInk, 3);

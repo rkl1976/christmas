@@ -1184,9 +1184,9 @@ final class ScreenOverlay {
     // ------------------------------------------------------------------ julemanden og gnister
     private func renderSparks() {
         let ox = screenBounds.minX, oy = screenBounds.minY
-        let fire = fireCanvas.image(c.sparks, rockets: c.rockets, clouds: c.fireClouds, time: c.time, bounds: screenBounds, scale: backingScale)
-        fireLayer.contents = fire
-        fireLayer.isHidden = fire == nil
+        fireCanvas.render(fireLayer, live: !isVirtual && c.snapshot == nil,
+                          stars: c.sparks, rockets: c.rockets, clouds: c.fireClouds,
+                          time: c.time, bounds: screenBounds, scale: backingScale)
         sparkPool.begin()
         for sp in c.sparks where !sp.comet && !sp.exhaust {
             let x = sp.x - ox, y = sp.y - oy

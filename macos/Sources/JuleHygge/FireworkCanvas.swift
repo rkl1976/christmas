@@ -33,12 +33,69 @@ final class FireworkCanvas {
         return ctx.makeImage()!
     }()
 
-    private func glow(_ g: CGContext, _ x: F, _ y: F, _ radius: F, _ alpha: F) {
-        g.setAlpha(alpha)
-        g.draw(Self.halo, in: CGRect(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius))
+    private var gpu: FireworkGPU?
+    private var unavailable = false
+    private var context: CGContext?
+    private var points = [CGPoint]()
+
+    private func glow(_ x: F, _ y: F, _ radius: F, _ alpha: F) {
+        let p = CGPoint(x: x, y: y)
+        if let gpu { gpu.add(p, p, radius, 2, alpha, halo: true) }
+        else if let g = context {
+            g.setAlpha(alpha)
+            g.draw(Self.halo, in: CGRect(x: x-radius, y: y-radius, width: 2*radius, height: 2*radius))
+        }
     }
 
-    private func drawClouds(_ g: CGContext, _ clouds: [FireCloud], _ time: Double, _ bounds: CGRect) {
+    private func dot(_ x: F, _ y: F, _ radius: F, _ tint: Int, _ alpha: F) {
+        let p = CGPoint(x: x, y: y)
+        if let gpu { gpu.add(p, p, radius, tint, alpha) }
+        else if let g = context {
+            g.setAlpha(alpha)
+            g.setFillColor(colours[tint])
+            g.fillEllipse(in: CGRect(x: x-radius, y: y-radius, width: 2*radius, height: 2*radius))
+        }
+    }
+
+    private func stroke(_ width: F, _ tint: Int, _ alpha: F) {
+        if let gpu {
+            for i in 1..<points.count { gpu.add(points[i-1], points[i], width/2, tint, alpha) }
+        } else if let g = context {
+            g.setAlpha(alpha)
+            g.setStrokeColor(colours[tint])
+            g.setLineWidth(width)
+            g.addLines(between: points)
+            g.strokePath()
+        }
+        points.removeAll(keepingCapacity: true)
+    }
+
+    func render(_ parent: CALayer, live: Bool, stars: [Spark], rockets: [Rocket], clouds: [FireCloud],
+                time: Double, bounds: CGRect, scale: F) {
+        guard !clouds.isEmpty || rockets.contains(where: { $0.grand }) ||
+              stars.contains(where: { $0.comet || $0.exhaust }) else {
+            parent.isHidden = true
+            parent.contents = nil
+            gpu?.layer.removeFromSuperlayer()
+            gpu = nil
+            surface = nil
+            return
+        }
+        parent.isHidden = false
+        if live && !unavailable {
+            if gpu == nil { gpu = FireworkGPU() }
+            if let gpu {
+                draw(stars, rockets, clouds, time, bounds, scale)
+                if gpu.present(parent, scale) { parent.contents = nil; return }
+            }
+            unavailable = true
+        }
+        gpu?.layer.removeFromSuperlayer()
+        gpu = nil
+        parent.contents = image(stars, rockets: rockets, clouds: clouds, time: time, bounds: bounds, scale: scale)
+    }
+
+    private func drawClouds(_ clouds: [FireCloud], _ time: Double, _ bounds: CGRect) {
         for p in clouds {
             let age = F(time - p.born)
             let x = p.x - bounds.minX, y = p.y - bounds.minY
@@ -56,16 +113,16 @@ final class FireworkCanvas {
                 let offset = size * (0.18 + F(i % 5) * 0.14)
                 let cx = x + cos(angle) * offset + age * 23 * p.scale
                 let cy = y + sin(angle) * offset * 0.7 - age * 19 * p.scale
-                glow(g, cx, cy, size * (0.53 + 0.19 * cos(angle * 3)), opacity)
+                glow(cx, cy, size * (0.53 + 0.19 * cos(angle * 3)), opacity)
             }
             if age < 0.72 {
-                glow(g, x, y, (98 + 190 * age) * p.scale, exp(-5.4 * age))
-                glow(g, x, y, 34 * p.scale, exp(-7 * age))
+                glow(x, y, (98 + 190 * age) * p.scale, exp(-5.4 * age))
+                glow(x, y, 34 * p.scale, exp(-7 * age))
             }
         }
     }
 
-    func image(_ stars: [Spark], rockets: [Rocket], clouds: [FireCloud], time: Double,
+    private func image(_ stars: [Spark], rockets: [Rocket], clouds: [FireCloud], time: Double,
                bounds: CGRect, scale: F) -> CGImage? {
         guard !clouds.isEmpty || rockets.contains(where: { $0.grand }) ||
               stars.contains(where: { $0.comet || $0.exhaust }) else { surface = nil; return nil }
@@ -84,17 +141,26 @@ final class FireworkCanvas {
         g.setBlendMode(.plusLighter)
         g.setLineCap(.round)
         g.setLineJoin(.round)
-        drawClouds(g, clouds, time, bounds)
+        context = g
+        draw(stars, rockets, clouds, time, bounds, k)
+        context = nil
+        g.restoreGState()
+        guard let sharp = g.makeImage() else { return nil }
+        let source = CIImage(cgImage: sharp)
+        let result = source.applyingFilter("CIBloom", parameters: [kCIInputRadiusKey: 8 * k, kCIInputIntensityKey: 1.55])
+        return Self.bloom.createCGImage(result, from: source.extent) ?? sharp
+    }
+
+    private func draw(_ stars: [Spark], _ rockets: [Rocket], _ clouds: [FireCloud],
+                      _ time: Double, _ bounds: CGRect, _ k: F) {
+        drawClouds(clouds, time, bounds)
         for sp in stars where sp.exhaust {
             let x = sp.x - bounds.minX, y = sp.y - bounds.minY
             if x < -20 || x > bounds.width + 20 { continue }
             let remaining = sp.life / sp.max
             let energy = remaining * (0.76 + 0.24 * sin(43 * sp.life + 19 * sp.size))
-            glow(g, x, y, 3.8 * sp.size, energy)
-            g.setFillColor(colours[remaining > 0.75 ? 2 : 0])
-            g.setAlpha(energy)
-            let r = sp.size * (0.29 + 0.39 * remaining)
-            g.fillEllipse(in: CGRect(x: x-r, y: y-r, width: 2*r, height: 2*r))
+            glow(x, y, 3.8 * sp.size, energy)
+            dot(x, y, sp.size * (0.29 + 0.39 * remaining), remaining > 0.75 ? 2 : 0, energy)
         }
         for r in rockets where r.grand && r.elapsed > 0 {
             let x = r.x - bounds.minX, y = r.y - bounds.minY
@@ -102,15 +168,12 @@ final class FireworkCanvas {
             let dx = r.vx * length, dy = r.vy * length
             for i in 0..<5 {
                 let f = F(i) / 5
-                g.setAlpha(1 - f)
-                g.setStrokeColor(colours[i == 0 ? 2 : 1])
-                g.setLineWidth((3.1 - 2.2 * f) * r.scale)
-                g.move(to: CGPoint(x: x - dx * f, y: y - dy * f))
-                g.addLine(to: CGPoint(x: x - dx * (f + 0.2), y: y - dy * (f + 0.2)))
-                g.strokePath()
+                points.append(CGPoint(x: x - dx * f, y: y - dy * f))
+                points.append(CGPoint(x: x - dx * (f + 0.2), y: y - dy * (f + 0.2)))
+                stroke((3.1 - 2.2 * f) * r.scale, i == 0 ? 2 : 1, 1 - f)
             }
-            glow(g, x, y, 24 * r.scale, 0.88)
-            glow(g, x, y, 9 * r.scale, 1)
+            glow(x, y, 24 * r.scale, 0.88)
+            glow(x, y, 9 * r.scale, 1)
         }
         for sp in stars where sp.comet {
             let x = sp.x - bounds.minX, y = sp.y - bounds.minY
@@ -134,8 +197,7 @@ final class FireworkCanvas {
             // Sample backwards along the exact drag solution. Older particles cool
             // and drift, but the live end remains attached to the star.
             for band in 0..<4 {
-                g.beginPath()
-                g.move(to: last)
+                points.append(last)
                 for j in 1...3 {
                     let i = F(band * 3 + j), f = i / 12
                     distance += delta
@@ -143,33 +205,22 @@ final class FireworkCanvas {
                     let drift = wind * f * (1 - f) * (4 + sin(phase + i))
                     last.x = x - sp.vx * distance + drift
                     last.y = y - (sp.vy - terminal) * distance - terminal * dt * i
-                    g.addLine(to: last)
+                    points.append(last)
                 }
                 let tint = sp.colour >= 3 || pearl ? sp.colour : (band == 0 ? 2 : band == 3 ? 0 : 1)
                 let intensity = 0.91 + 0.09 * sin(phase + (age - F(band) * dt * 3) * 17)
-                g.setAlpha(fade * intensity * (1 - F(band) * 0.205))
-                g.setStrokeColor(colours[tint])
-                g.setLineWidth(max(0.67 / k, sp.size * (1.19 - F(band) * 0.21)))
-                g.strokePath()
+                stroke(max(0.67 / k, sp.size * (1.19 - F(band) * 0.21)), tint,
+                       fade * intensity * (1 - F(band) * 0.205))
                 if band == 1 && !blue && !pearl {
                     let flash = sin(phase * 7 + age * 23)
                     if flash > 0.42 {
-                        glow(g, last.x, last.y, 6 * sp.size, fade * flash)
+                        glow(last.x, last.y, 6 * sp.size, fade * flash)
                     }
                 }
             }
             let r = sp.size * (0.85 + 0.23 * sin(phase + age * 22))
-            g.setFillColor(colours[sp.colour])
-            g.setAlpha(fade * 0.22)
-            g.fillEllipse(in: CGRect(x: x - 3*r, y: y - 3*r, width: 6*r, height: 6*r))
-            g.setFillColor(colours[2])
-            g.setAlpha(fade)
-            g.fillEllipse(in: CGRect(x: x - r, y: y - r, width: 2*r, height: 2*r))
+            dot(x, y, 3*r, sp.colour, fade * 0.22)
+            dot(x, y, r, 2, fade)
         }
-        g.restoreGState()
-        guard let sharp = g.makeImage() else { return nil }
-        let source = CIImage(cgImage: sharp)
-        let result = source.applyingFilter("CIBloom", parameters: [kCIInputRadiusKey: 8 * k, kCIInputIntensityKey: 1.55])
-        return Self.bloom.createCGImage(result, from: source.extent) ?? sharp
     }
 }

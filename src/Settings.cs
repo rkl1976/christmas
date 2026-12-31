@@ -52,18 +52,22 @@ namespace JuleHygge
             }
         }
 
-        // A fresh install records its version silently. Re-enable the default
-        // checkbox on every upgrade, even if the previous notes were repeated.
+        // Set this to the first release containing each new edition of WhatsNew.cs.
+        // LastVersion also covers users who dismissed this edition before this change.
+        static readonly Version NewsSince = new Version(1, 12, 2);
+
         public bool RecordVersion(Version current)
         {
             string now = Updater.Display(current);
             if (LastVersion == now) return RepeatNews;
             Version previous;
-            bool upgraded = Version.TryParse(LastVersion, out previous) && current > previous;
+            bool known = Version.TryParse(LastVersion, out previous);
+            bool newEdition = known && previous < NewsSince && current >= NewsSince;
+            bool upgraded = known && current > previous;
             LastVersion = now;
-            RepeatNews = false;
+            if (!upgraded || newEdition) RepeatNews = false;
             Save();
-            return upgraded;
+            return newEdition || RepeatNews;
         }
 
         public static Settings Load()

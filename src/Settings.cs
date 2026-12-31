@@ -25,7 +25,7 @@ namespace JuleHygge
         // An experiment: cluster lights round the edges of the windows on the desktop, as on a Danish house (LayerWindowLights.cs).
         public bool WindowLights = false;
         public int FrameRate = 20;         // frames/s while the scene is calm: 12, 20, 30 or 60 (same default as macOS)
-        public int Season;
+        public int Season, GreetingYear;
         public int Theme = 0;              // 0 = jul, 1 = efterår, 2 = de dødes dag, 3 = halloween, 4 = nytår, 5 = karneval (as macOS; see Controller.Autumn, Muertos, Halloween, Nytaar and Karneval)
         public double OfrendaSeconds = 0;  // how long the ofrenda (De dødes dag) has been built on: a step for every hour the app runs
         public bool Kite = true;           // autumn's kite over the primary screen
@@ -119,6 +119,7 @@ namespace JuleHygge
             s.FrameRate = I(d, "FrameRate", s.FrameRate);
             if (Array.IndexOf(new[] { 12, 20, 30, 60 }, s.FrameRate) < 0) s.FrameRate = 20;
             // (a theme this version does not have shows as Christmas)
+            s.GreetingYear = I(d, "GreetingYear", 0);
             s.Season = I(d, "Season", 0);
             s.Theme = I(d, "Theme", 0);
             if (s.Theme < 0 || s.Theme > 6) s.Theme = 0;
@@ -168,7 +169,7 @@ namespace JuleHygge
                     "MarketWallpaper=" + B(MarketWallpaper), "PlowModel=" + PlowModel, "RepeatNews=" + B(RepeatNews),
                     "Nisser=" + B(Nisser), "Lights=" + B(Lights), "PauseFullscreen=" + B(PauseFullscreen),
                     "Snowman=" + B(Snowman), "AllScreens=" + B(AllScreens), "Plow=" + B(Plow), "Skiers=" + B(Skiers), "WindowSnow=" + B(WindowSnow), "Sound=" + B(Sound), "PlowSound=" + B(PlowSound), "SoundLevel=" + SoundLevel, "LightStyle=" + LightStyle, "WindowLights=" + B(WindowLights),
-                    "SnowLevel=" + SnowLevel, "NisseCount=" + NisseCount, "PowerSave=" + PowerSave, "FrameRate=" + FrameRate, "Season=" + Season, "Theme=" + Theme, "Kite=" + B(Kite), "Folk=" + Folk, "Carnival=" + Carnival, "AutoUpdate=" + B(AutoUpdate), "LastVersion=" + LastVersion, "Language=" + Language,
+                    "SnowLevel=" + SnowLevel, "NisseCount=" + NisseCount, "PowerSave=" + PowerSave, "FrameRate=" + FrameRate, "GreetingYear=" + GreetingYear, "Season=" + Season, "Theme=" + Theme, "Kite=" + B(Kite), "Folk=" + Folk, "Carnival=" + Carnival, "AutoUpdate=" + B(AutoUpdate), "LastVersion=" + LastVersion, "Language=" + Language,
                     "SnowmanSeenStage=" + SnowmanSeenStage, "OfrendaSeconds=" + (int)OfrendaSeconds, "CalendarYear=" + CalendarYear,
                     "FirstRun=" + Ds(FirstRun), "LastDoorNotice=" + Ds(LastDoorNotice),
                     "OpenedDoors=" + string.Join(",", OpenedDoors.OrderBy(x => x)),

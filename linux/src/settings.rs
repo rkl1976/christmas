@@ -41,6 +41,7 @@ pub struct Settings {
     /// versions). Key `Theme`.
     pub theme: i32,
     pub season: i32,
+    pub greeting_year: i32,
     /// Autumn's kite over the primary screen. Key `Kite`.
     pub kite: bool,
     /// Who the walkers are: 0 = automatic by language and region, else 1 nisser, 2 alfer, 3 Wichtel, 4 kabouters,
@@ -89,6 +90,7 @@ impl Default for Settings {
             frame_rate: 20,
             theme: 0,
             season: 0,
+            greeting_year: 0,
             kite: true,
             folk: 0,
             carnival: 0,
@@ -190,6 +192,7 @@ impl Settings {
             frame_rate,
             // (a theme this version does not have shows as Christmas)
             season: i("Season", 0),
+            greeting_year: i("GreetingYear", 0),
             theme: Some(i("Theme", def.theme)).filter(|t| (0..=6).contains(t)).unwrap_or(0),
             kite: b("Kite", def.kite),
             folk: i("Folk", def.folk).clamp(0, 5),
@@ -240,6 +243,7 @@ impl Settings {
             format!("FrameRate={}", self.frame_rate),
             format!("Theme={}", self.theme),
             format!("Season={}", self.season),
+            format!("GreetingYear={}", self.greeting_year),
             format!("Kite={}", b(self.kite)),
             format!("Folk={}", self.folk),
             format!("Carnival={}", self.carnival),

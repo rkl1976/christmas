@@ -716,6 +716,28 @@ impl Layer {
 
     /// The rockets on their way up and the sparks of their bursts and tails, and the numbers written in sparks,
     /// where they are on this screen. They move in global coordinates (`figures.rs`).
+    pub(super) fn draw_greeting(&mut self) {
+        let (w, h) = (self.w as f64, self.h as f64);
+        let size = (h * 0.05).min(w * 0.055);
+        self.mark(0.0, 0.0, self.w as f32, (h * 0.11) as f32);
+        let cr = &self.canvas.cr;
+        let _ = cr.save();
+        cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        cr.set_font_size(size);
+        let message = crate::text::new_year_greeting();
+        if let Ok(ext) = cr.text_extents(&message) {
+            cr.move_to((w - ext.width()) / 2.0 - ext.x_bearing(), h * 0.061 - ext.height() / 2.0 - ext.y_bearing());
+            cr.text_path(&message);
+            cr.set_line_width(size * 0.10);
+            cr.set_line_join(cairo::LineJoin::Round);
+            cr.set_source_rgb(0.17, 0.10, 0.05);
+            let _ = cr.stroke_preserve();
+            cr.set_source_rgb(1.0, 0.89, 0.59);
+            let _ = cr.fill();
+        }
+        let _ = cr.restore();
+    }
+
     pub(super) fn draw_embers(&mut self, st: &SceneState) {
         let (ox, oy) = (self.rect.x as f32, self.rect.y as f32);
         let (w, h) = (self.w as f32, self.h as f32);

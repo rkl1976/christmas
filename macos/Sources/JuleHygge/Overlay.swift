@@ -376,6 +376,7 @@ final class ScreenOverlay {
     private var sparkPool: DotPool!
     private let fireCanvas = FireworkCanvas()
     private let fireLayer = CALayer()
+    private let greetingLayer = CATextLayer()
     private let groundFill = CAShapeLayer(), groundLine = CAShapeLayer()
     private static let skiFrames: [[CGImage?]] = (0..<4).map { i in
         guard let url = Bundle.main.url(forResource: "skier\(i)", withExtension: "png"),
@@ -574,6 +575,11 @@ final class ScreenOverlay {
         fireLayer.actions = ["contents": NSNull(), "hidden": NSNull()]
         root.addSublayer(fireLayer)
         sparkPool = DotPool(in: root, screenHeight: h)
+        greetingLayer.isHidden = true
+        greetingLayer.contentsScale = backingScale
+        greetingLayer.alignmentMode = .center
+        greetingLayer.actions = ["hidden": NSNull(), "string": NSNull()]
+        root.addSublayer(greetingLayer)
         santaSprite = Sprite(parent: root, screenHeight: h, scale: scale) { [weak self] g in self?.drawSanta(g) }
         // autumn's kite: its string is a shape layer, the kite a small sprite at the string's end
         kiteString.frame = root.bounds
@@ -1211,11 +1217,24 @@ final class ScreenOverlay {
             sparkPool.add(images.whiteGlint, x: x, y: y, w: 14 * r.scale, h: 14 * r.scale, opacity: 1)
         }
         sparkPool.end()
+        if c.greetingVisible && greetingLayer.isHidden {
+            let size = min(H * 0.05, W * 0.055)
+            let message = NSAttributedString(string: L("★ Godt nytår! ★"), attributes: [
+                .font: NSFont.boldSystemFont(ofSize: size),
+                .foregroundColor: NSColor(calibratedRed: 1, green: 0.89, blue: 0.59, alpha: 1),
+                .strokeColor: NSColor(calibratedRed: 0.17, green: 0.10, blue: 0.05, alpha: 1),
+                .strokeWidth: -3.0
+            ])
+            let height = ceil(message.size().height) + 2
+            greetingLayer.frame = CGRect(x: 0, y: H * 0.939 - height / 2, width: W, height: height)
+            greetingLayer.string = message
+        }
+        greetingLayer.isHidden = !c.greetingVisible
     }
 
     private func renderSanta() {
         // (New Year's flyer is a volley of rockets: particles, no figure)
-        guard c.santaActive, c.theme != .nytaar else { santaSprite.hide(); return }
+        guard c.santaActive, !c.fireworkFlight else { santaSprite.hide(); return }
         let sc = c.santaScale * 1.1
         let (sx, sy) = flyerPoint
         if sx < -330 * sc || sx > W + 330 * sc || sy < -150 * sc || sy > H + 150 * sc { santaSprite.hide(); return }

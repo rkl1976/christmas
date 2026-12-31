@@ -115,6 +115,7 @@ pub struct SceneState<'a> {
     /// be drawn again (every minute; every second in the last one).
     pub clock: (f64, f64, Option<f64>),
     pub clock_key: i32,
+    pub greeting: bool,
     pub clock_caption: &'a str,
     /// The last minutes before midnight: the guests on the clock's screen stand round it.
     pub gather: bool,
@@ -668,6 +669,7 @@ impl Layer {
         self.draw_ledge_carnival(st);
         self.draw_santa_and_sparks(st);
         self.draw_embers(st);
+        if st.greeting { self.draw_greeting(); }
         self.draw_kite(dt, st);
         if st.skiers { self.draw_skiers(st.time); }
         self.draw_elves(st, st.folk);
@@ -1231,6 +1233,7 @@ mod tests {
             embers: &[],
             clock: (0.0, 0.0, None),
             clock_key: 0,
+            greeting: false,
             clock_caption: "",
             gather: false,
             carnival: 0,

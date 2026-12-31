@@ -476,7 +476,7 @@ namespace JuleHygge
                     SlabColumn(box, sp.X - ox - sp.Size * 1.6f - 2, sp.Y - oy - sp.Size * 1.6f - 2, sp.Size * 3.2f + 5);
                 foreach (var r in c.Rockets)
                     SlabColumn(box, r.X - ox - 7 * r.Scale - 2, r.Y - oy - 7 * r.Scale - 2, 14 * r.Scale + 5);
-                if (c.SantaActive && !c.Nytaar)
+                if (c.SantaActive && !c.FireworkFlight)
                 {
                     float sc = c.SantaScale * 1.1f, sx = c.SantaX - ox, sy = c.SantaY - oy;
                     if (c.Karneval) sy = groundY - HeapAt(Math.Max(0, Math.Min(W - 1, sx))) + S;

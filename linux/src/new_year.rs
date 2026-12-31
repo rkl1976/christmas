@@ -25,6 +25,8 @@ pub enum Moment {
 pub struct NewYear {
     /// `JULE_NYTAAR_OM`: midnight is this many seconds after the app started.
     test_in: Option<f64>,
+    greeting_due: Option<f64>,
+    pub greeting_until: f64,
     last_left: f64,
     /// The minute of the burst lasts until this time (the app's clock).
     midnight_until: f64,
@@ -84,6 +86,8 @@ impl NewYear {
     pub fn new() -> NewYear {
         NewYear {
             test_in: std::env::var("JULE_NYTAAR_OM").ok().and_then(|v| v.trim().parse::<f64>().ok()),
+            greeting_due: None,
+            greeting_until: -1.0,
             last_left: f64::INFINITY,
             midnight_until: -1.0,
             year_again_at: None,
@@ -94,6 +98,15 @@ impl NewYear {
             caption: String::new(),
             countdown_at: 0.0,
         }
+    }
+
+    /// Count active time only while the local date is in the first week.
+    pub fn greeting_ready(&mut self, time: f64, today: NaiveDate, seen: i32) -> bool {
+        if today.month() != 1 || today.day() > 7 || seen >= today.year() {
+            self.greeting_due = None;
+            return false;
+        }
+        time >= *self.greeting_due.get_or_insert(time + 120.0)
     }
 
     /// Seconds to midnight (negative for the hour after it), at the app's time `time`.
@@ -193,6 +206,20 @@ mod tests {
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn delayed_greeting_runs_once_in_the_first_week() {
+        let mut clock = NewYear::new();
+        assert!(!clock.greeting_ready(500.0, day(2026, 12, 31), 0));
+        assert!(!clock.greeting_ready(501.0, day(2027, 1, 1), 0));
+        assert!(!clock.greeting_ready(620.9, day(2027, 1, 1), 0));
+        assert!(clock.greeting_ready(621.0, day(2027, 1, 1), 0));
+        assert!(!clock.greeting_ready(622.0, day(2027, 1, 1), 2027));
+        assert!(!clock.greeting_ready(800.0, day(2027, 1, 7), 2027));
+        assert!(!clock.greeting_ready(900.0, day(2028, 1, 7), 2027));
+        assert!(clock.greeting_ready(1020.0, day(2028, 1, 7), 2027));
+        assert!(!clock.greeting_ready(1021.0, day(2028, 1, 8), 2027));
     }
 
     #[test]

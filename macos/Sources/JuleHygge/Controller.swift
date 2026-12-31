@@ -290,6 +290,8 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// Ends Santa's trip and the plow run at once, as if they had arrived. Called when the overlay stops
     /// (screen saver, display sleep, lock) or the frames stalled: otherwise they stay "on the way" with the jingle looping.
     private func finishRuns() {
+        greetingUntil = -1
+        grandVolley = false
         if santaActive || plow.active { ErrorLog.debug("finish runs: santa=\(santaActive) plow=\(plow.active)") }
         if santaActive { santaActive = false; santaNext = 60 + R() * 120 }
         sparks.removeAll()
@@ -457,6 +459,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         // frames stopped for a while (e.g. a screen saver we got no notice of): let Santa and the plow arrive
         if now - lastT > 2 && lastT > 0 { finishRuns() }
         let dt = F(min(0.1, now - lastT))
+        if lastT > 0 && now - lastT <= 2 { greetingTime += now - lastT }
         lastT = now
         time += Double(dt)
         advanceBeat(Double(dt))
@@ -610,6 +613,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
             marchTune.rate = 1
         }
         santaPhase = 0
+        grandVolley = false
         santaActive = true
     }
 
@@ -625,7 +629,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
             }
             return
         }
-        if theme == .nytaar { updateVolley(dt); return }
+        if fireworkFlight { updateVolley(dt); return }
         santaX += santaDir * santaSpeed * dt
         santaPhase += dt
         if theme.santaSparkles { sparkAcc += dt * 45 }
@@ -916,7 +920,34 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         ErrorLog.debug("menu bar: '\(text)'")
     }
 
+    private var greetingDue = -1.0, greetingUntil = -1.0, greetingCheck = 0.0, greetingTime = 0.0
+    var greetingVisible: Bool { time < greetingUntil }
+    var fireworkFlight: Bool { theme == .nytaar || (grandVolley && santaActive) }
+
+    private func rememberGreeting(_ year: Int) {
+        greetingUntil = time + 9
+        cfg.greetingYear = year
+        cfg.save()
+    }
+
+    private func updateGreeting() {
+        guard greetingTime >= greetingCheck, greetingTime >= greetingDue else { return }
+        greetingCheck = greetingTime + 1
+        let date = JuleClock.parts(clockNow)
+        guard date.month == 1, date.day <= 7, cfg.greetingYear < date.year else {
+            greetingDue = -1
+            return
+        }
+        if greetingDue < 0 { greetingDue = greetingTime + 120; return }
+        guard winter || theme == .nytaar, cfg.santa, !screensPausedForCamera, !overlays.isEmpty else { return }
+        rememberGreeting(date.year)
+        writeYear(date.year)
+        launchVolley(on: nil, seconds: 11, grand: true)
+        ErrorLog.debug("New Year greeting \(date.year)")
+    }
+
     private func updateNewYear(_ dt: F) {
+        updateGreeting()
         guard theme == .nytaar else {
             setStatusText("")
             lastLeft = .infinity
@@ -945,6 +976,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// (unless they are switched off), a burst of confetti, the guests jump, and the new year's number in sparks.
     /// With the sound on, twelve strokes of a bell first, and the tune after them.
     private func midnight() {
+        rememberGreeting(JuleClock.parts(newYearAt).year)
         ErrorLog.debug("midnight: \(JuleClock.parts(newYearAt).year)")
         midnightUntil = time + 60
         stormUntil = time + 35
@@ -1005,8 +1037,8 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     }
 
     /// The new year's number, large, in the top third of every screen.
-    private func writeYear() {
-        let year = JuleClock.parts(newYearAt).year
+    private func writeYear(_ greeting: Int? = nil) {
+        let year = greeting ?? JuleClock.parts(newYearAt).year
         for o in overlays {
             let b = o.screenBounds, s = o.isVirtual ? 1 : o.S
             writeInSparks(year, x: b.midX, y: b.minY + b.height * 0.16, height: min(b.height * 0.105, b.width * 0.24 * 7 / 25.1), life: 9, scale: s)
@@ -1058,7 +1090,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         let margin = 330 * santaScale
         let presence = max(0, min(1, min(santaX - (santaMinX - margin), (santaMaxX + margin) - santaX) / margin))
         let on = santaActive && cfg.sound && !soundMuted
-        let autumn = theme == .efteraar, christmas = theme == .jul
+        let autumn = theme == .efteraar, christmas = theme == .jul && !fireworkFlight
         let pan = Float((santaX - santaMinX) / span * 2 - 1)
         // the flyer's own sound for the theme; the other theme's sound fades out if it was playing
         for (i, v) in jingles.enumerated() where (cfg.sound && christmas && i == jingleIndex) || v.playing {
@@ -1080,7 +1112,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         if (cfg.sound && rhein) || marchTune.playing {
             marchTune.update(level: on && rhein ? Float(presence) * volume : 0, pan: pan, dt: d)
         }
-        let nytaar = theme == .nytaar
+        let nytaar = fireworkFlight
         if (cfg.sound && nytaar) || auldTune.playing {
             // (at midnight the tune waits for the bell's twelve strokes)
             auldTune.update(level: on && nytaar && time >= tuneHoldUntil ? Float(presence) * volume : 0, pan: 0, dt: d)

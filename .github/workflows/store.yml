@@ -35,7 +35,7 @@ jobs:
         shell: pwsh
         env:
           # Store submissions have their own release cycle, independent of GitHub tags.
-          VERSION: ${{ inputs.version || '1.13.3' }}
+          VERSION: ${{ inputs.version || '1.13.4' }}
         run: |
           $v = $env:VERSION
           if ($v -notmatch '^\d+\.\d+\.\d+$') { Write-Error "Version '$v' is not like 1.2.3"; exit 1 }

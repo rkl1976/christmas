@@ -23,6 +23,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     var santaX: F = 0, santaY0: F = 0, santaDir: F = 1, santaSpeed: F = 0, santaPhase: F = 0, santaScale: F = 1
     private var santaMinX: F = 0, santaMaxX: F = 0
     var sparks: [Spark] = []
+    var fireClouds: [FireCloud] = []
 
     static let snowmanMaxStage = 12
     /// How far what stands in the snowman's place has come. Autumn's haystack grows a stage a day (`dailyStage`);
@@ -289,9 +290,12 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// Ends Santa's trip and the plow run at once, as if they had arrived. Called when the overlay stops
     /// (screen saver, display sleep, lock) or the frames stalled: otherwise they stay "on the way" with the jingle looping.
     private func finishRuns() {
+        greetingUntil = -1
+        grandVolley = false
         if santaActive || plow.active { ErrorLog.debug("finish runs: santa=\(santaActive) plow=\(plow.active)") }
         if santaActive { santaActive = false; santaNext = 60 + R() * 120 }
         sparks.removeAll()
+        fireClouds.removeAll()
         rockets.removeAll()
         midnightUntil = -1
         clumps.removeAll()
@@ -346,6 +350,34 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     func startDisplayChangeTest() {
         let t = Timer(timeInterval: 0.3, repeats: true) { [weak self] _ in self?.buildOverlays() }
         RunLoop.main.add(t, forMode: .common)
+    }
+
+    /// Advance the real show at a fixed timestep, independent of PNG encoding speed.
+    func exportFireworks(to dir: String) throws {
+        let out = URL(fileURLWithPath: dir, isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let v = ScreenOverlay(virtualFor: self, width: 1920, height: 1080)
+        let dt: F = 1.0 / 30
+        launchVolley(on: v, seconds: 11, grand: true)
+        var peak = 0
+        for frame in 0..<330 {
+            try autoreleasepool {
+                time += Double(dt)
+                updateVolley(dt)
+                updateSparks(dt)
+                peak = max(peak, sparks.filter { $0.comet }.count)
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                v.frame(dt)
+                CATransaction.commit()
+                guard let img = v.renderSceneImage(background: C(10, 16, 30)),
+                      let png = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])
+                else { throw CocoaError(.fileWriteUnknown) }
+                try png.write(to: out.appendingPathComponent(String(format: "%04d.png", frame)))
+            }
+        }
+        print("Peak comet count: \(peak)")
+        guard peak > 100 else { throw CocoaError(.fileReadCorruptFile) }
     }
 
     /// Test aid (--kamera-scene-test=DIR): runs the virtual camera background without a camera and saves it as PNG.
@@ -416,6 +448,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         if bossMode { for o in overlays { o.blank() } }
         santaActive = false
         rockets.removeAll()
+        fireClouds.removeAll()
         volleyScreens = []
         plow.active = false
     }
@@ -426,6 +459,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         // frames stopped for a while (e.g. a screen saver we got no notice of): let Santa and the plow arrive
         if now - lastT > 2 && lastT > 0 { finishRuns() }
         let dt = F(min(0.1, now - lastT))
+        if lastT > 0 && now - lastT <= 2 { greetingTime += now - lastT }
         lastT = now
         time += Double(dt)
         advanceBeat(Double(dt))
@@ -579,6 +613,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
             marchTune.rate = 1
         }
         santaPhase = 0
+        grandVolley = false
         santaActive = true
     }
 
@@ -594,7 +629,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
             }
             return
         }
-        if theme == .nytaar { updateVolley(dt); return }
+        if fireworkFlight { updateVolley(dt); return }
         santaX += santaDir * santaSpeed * dt
         santaPhase += dt
         if theme.santaSparkles { sparkAcc += dt * 45 }
@@ -643,11 +678,11 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     var rockets: [Rocket] = []
     private var grandVolley = false
     private var nextFan = 0
-    private let fanTimes: [F] = [0, 1.38, 2.26, 3.47]
+    private let fanTimes: [F] = [0, 2.06, 2.73, 3.84]
 
     private func launchFan(_ cue: Int) {
         let wave = cue % 4
-        let count = wave == 1 ? 4 : wave == 2 ? 3 : 5
+        let count = wave == 0 ? 9 : wave == 1 ? 6 : 5
         for o in volleyScreens {
             let b = o.screenBounds
             for i in 0..<count {
@@ -657,16 +692,21 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                 let target = b.minX + b.width * (across + offset)
                 let r = Rocket()
                 r.scale = o.isVirtual ? 1 : o.S
-                let spread: F = wave % 2 == 0 ? 0.55 : 1.16
+                let spread: F = wave == 0 ? 1.03 : (wave % 2 == 0 ? 0.55 : 1.08)
                 r.x = b.midX + b.width * (lane - 0.5) * spread
                 r.y = b.maxY - 4 * r.scale
                 let level = F((i + wave + cue / 4) % 3)
-                r.burstY = b.minY + b.height * (0.21 + 0.18 * level + 0.105 * R())
-                let flight: F = 1.38 + 0.16 * F(abs(i - count / 2)) + R() * 0.66
+                r.opener = wave == 0
+                let altitude: F = r.opener ? 0.39 + 0.21 * R() : 0.23 + 0.093 * level + 0.085 * R()
+                r.burstY = b.minY + b.height * altitude
+                let distance = hypot(target - r.x, r.burstY - r.y) / r.scale
+                let flight: F = r.opener ? 1.94 + R() * 0.48 : min(2.15, 0.87 + distance / 850 + R() * 0.22)
+                r.flight = flight
+                r.launchDelay = F(abs(2 * i - count + 1)) * 0.046 + R() * 0.12
                 r.vx = (target - r.x) / flight
                 r.vy = (r.burstY - r.y) / flight
                 r.grand = true
-                r.colour = wave == 0 ? 3 : 4
+                r.colour = wave < 3 ? 2 : 4
                 r.sway = R() * 6.28
                 rockets.append(r)
             }
@@ -734,11 +774,24 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     private func updateRockets(_ dt: F) {
         guard !rockets.isEmpty else { return }
         rockets.removeAll { r in
-            let step = r.grand ? min(dt, (r.burstY - r.y) / r.vy) : dt
-            r.y += r.vy * step
-            r.x += r.vx * step
-            r.x += sin(r.sway + r.y * 0.012) * 14 * r.scale * dt
-            r.trail += dt * (r.grand ? 80 : 48)
+            let wait = min(dt, r.launchDelay)
+            r.launchDelay -= wait
+            if wait >= dt { return false }
+            let step = r.grand ? min(dt - wait, r.flight - r.elapsed) : dt
+            if r.grand && r.elapsed == 0 {
+                fireClouds.append(FireCloud(x: r.x, y: r.y, scale: r.scale * 0.62, born: time))
+            }
+            let oldX = r.x, oldY = r.y
+            let rate = r.ascentRate
+            r.elapsed += step
+            // Integrate a linear speed drop without moving the planned burst point.
+            let travel = step * (rate + r.ascentRate) * 0.5
+            r.y += r.vy * travel
+            if r.grand && r.elapsed >= r.flight { r.y = r.burstY }
+            r.x += r.vx * travel
+            r.x += sin(r.sway + r.y * 0.012) * 14 * r.scale * step
+            let emitted = step * (r.grand ? 115 : 48)
+            r.trail += emitted
             while r.trail >= 1 {
                 r.trail -= 1
                 let sp = Spark()
@@ -748,9 +801,13 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                 sp.size = (1.6 + R() * 1.6) * r.scale
                 sp.gold = true
                 if r.grand {
-                    let lag = R() * step
-                    sp.x -= r.vx * lag
-                    sp.y -= r.vy * lag
+                    // Even spacing along the actual path, including long frames.
+                    let lag = r.trail / max(0.001, emitted)
+                    sp.x += (oldX - r.x) * lag
+                    sp.y += (oldY - r.y) * lag
+                    sp.exhaust = true
+                    sp.vx += r.vx * rate * 0.11
+                    sp.vy += r.vy * rate * 0.11
                     sp.max = 0.58 + 0.38 * R()
                     sp.life = sp.max
                 }
@@ -767,8 +824,13 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// fade. Most are thrown out at nearly the same speed and make the shell; the rest fill it, and a few are white.
     private func burst(_ r: Rocket) {
         if r.grand {
-            let diameter: F = 1.15 + R() * 0.48
-            let willow = R() < 0.43, pearl = R() < 0.62
+            fireClouds.append(FireCloud(x: r.x, y: r.burstY, scale: r.scale, born: time))
+            if r.opener {
+                scatterPearls(x: r.x, y: r.burstY, vx: 0, vy: 0, scale: r.scale)
+                return
+            }
+            let diameter: F = 1.04 + R() * 0.36
+            let willow = R() < 0.68, pearl = R() < 0.78
             let count = volleyScreens.count >= 3 ? 110 : (volleyScreens.count == 2 ? 138 : 164)
             for k in 0..<count {
                 let core = k % 9 == 0
@@ -782,13 +844,14 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
                 sp.comet = true
                 sp.gravity = (willow ? 128 + R() * 34 : 74 + R() * 37) * r.scale
                 sp.drag = (willow ? 1.04 : 0.89) + 0.27 * R()
-                sp.burn = willow ? 0.81 + R() * 0.19 : 0.52 + R() * 0.42
+                sp.burn = willow ? 0.96 + R() * 0.24 : 0.62 + R() * 0.43
                 sp.shellScale = r.scale
                 if k == 1 && pearl {
                     sp.breakAt = 0.85 + R() * 1.18
                     sp.vx *= 0.63; sp.vy *= 0.63
                 }
-                sp.max = (core ? 3.6 : 2.55) + R() * 1.9; sp.life = sp.max
+                let lifetime: F = core ? 3.6 : 2.95
+                sp.max = lifetime + R() * 1.8; sp.life = sp.max
                 sp.size = (core ? 2.15 : 0.91 + 0.83 * R()) * r.scale
                 sp.colour = core ? r.colour : (k % 3 == 0 ? 2 : 1)
                 sparks.append(sp)
@@ -857,7 +920,34 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         ErrorLog.debug("menu bar: '\(text)'")
     }
 
+    private var greetingDue = -1.0, greetingUntil = -1.0, greetingCheck = 0.0, greetingTime = 0.0
+    var greetingVisible: Bool { time < greetingUntil }
+    var fireworkFlight: Bool { theme == .nytaar || (grandVolley && santaActive) }
+
+    private func rememberGreeting(_ year: Int) {
+        greetingUntil = time + 9
+        cfg.greetingYear = year
+        cfg.save()
+    }
+
+    private func updateGreeting() {
+        guard greetingTime >= greetingCheck, greetingTime >= greetingDue else { return }
+        greetingCheck = greetingTime + 1
+        let date = JuleClock.parts(clockNow)
+        guard date.month == 1, date.day <= 7, cfg.greetingYear < date.year else {
+            greetingDue = -1
+            return
+        }
+        if greetingDue < 0 { greetingDue = greetingTime + 120; return }
+        guard winter || theme == .nytaar, cfg.santa, !screensPausedForCamera, !overlays.isEmpty else { return }
+        rememberGreeting(date.year)
+        writeYear(date.year)
+        launchVolley(on: nil, seconds: 11, grand: true)
+        ErrorLog.debug("New Year greeting \(date.year)")
+    }
+
     private func updateNewYear(_ dt: F) {
+        updateGreeting()
         guard theme == .nytaar else {
             setStatusText("")
             lastLeft = .infinity
@@ -886,6 +976,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// (unless they are switched off), a burst of confetti, the guests jump, and the new year's number in sparks.
     /// With the sound on, twelve strokes of a bell first, and the tune after them.
     private func midnight() {
+        rememberGreeting(JuleClock.parts(newYearAt).year)
         ErrorLog.debug("midnight: \(JuleClock.parts(newYearAt).year)")
         midnightUntil = time + 60
         stormUntil = time + 35
@@ -946,8 +1037,8 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     }
 
     /// The new year's number, large, in the top third of every screen.
-    private func writeYear() {
-        let year = JuleClock.parts(newYearAt).year
+    private func writeYear(_ greeting: Int? = nil) {
+        let year = greeting ?? JuleClock.parts(newYearAt).year
         for o in overlays {
             let b = o.screenBounds, s = o.isVirtual ? 1 : o.S
             writeInSparks(year, x: b.midX, y: b.minY + b.height * 0.16, height: min(b.height * 0.105, b.width * 0.24 * 7 / 25.1), life: 9, scale: s)
@@ -999,7 +1090,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         let margin = 330 * santaScale
         let presence = max(0, min(1, min(santaX - (santaMinX - margin), (santaMaxX + margin) - santaX) / margin))
         let on = santaActive && cfg.sound && !soundMuted
-        let autumn = theme == .efteraar, christmas = theme == .jul
+        let autumn = theme == .efteraar, christmas = theme == .jul && !fireworkFlight
         let pan = Float((santaX - santaMinX) / span * 2 - 1)
         // the flyer's own sound for the theme; the other theme's sound fades out if it was playing
         for (i, v) in jingles.enumerated() where (cfg.sound && christmas && i == jingleIndex) || v.playing {
@@ -1021,7 +1112,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         if (cfg.sound && rhein) || marchTune.playing {
             marchTune.update(level: on && rhein ? Float(presence) * volume : 0, pan: pan, dt: d)
         }
-        let nytaar = theme == .nytaar
+        let nytaar = fireworkFlight
         if (cfg.sound && nytaar) || auldTune.playing {
             // (at midnight the tune waits for the bell's twelve strokes)
             auldTune.update(level: on && nytaar && time >= tuneHoldUntil ? Float(presence) * volume : 0, pan: 0, dt: d)
@@ -1067,6 +1158,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
 
 
     private func updateSparks(_ dt: F) {
+        fireClouds.removeAll { time - $0.born > 4.4 }
         var charges: [Spark] = []
         sparks.removeAll { sp in
             sp.life -= dt
@@ -1090,21 +1182,27 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         }
         for parent in charges {
             let scale = parent.shellScale
-            for i in 0..<38 {
-                let a = (F(i) + R()) * F.pi / 19
-                let z: F = 2 * R() - 1
-                let v = scale * (130 + 90 * R()) * sqrt(1 - z * z)
-                let sp = Spark()
-                sp.x = parent.x; sp.y = parent.y
-                sp.vx = parent.vx + cos(a) * v; sp.vy = parent.vy + sin(a) * v
-                sp.comet = true; sp.colour = 2; sp.drag = 1.8; sp.gravity = 95 * scale
-                sp.size = (0.75 + R() * 0.72) * scale
-                sp.max = 0.42 + R() * 0.62; sp.life = sp.max
-                sp.burn = 0.12 + R() * 0.06
-                sparks.append(sp)
-            }
+            fireClouds.append(FireCloud(x: parent.x, y: parent.y, scale: scale * 0.52, born: time))
+            scatterPearls(x: parent.x, y: parent.y, vx: parent.vx, vy: parent.vy, scale: scale)
         }
         updateRockets(dt)
+    }
+
+    private func scatterPearls(x: F, y: F, vx: F, vy: F, scale: F) {
+        for i in 0..<38 {
+            let a = (F(i) + R()) * F.pi / 19
+            let z: F = 2 * R() - 1
+            let v = scale * (130 + 90 * R()) * sqrt(1 - z * z)
+            let sp = Spark()
+            sp.x = x; sp.y = y
+            sp.vx = vx + cos(a) * v; sp.vy = vy + sin(a) * v
+            sp.comet = true; sp.colour = 2; sp.drag = 1.8; sp.gravity = 95 * scale
+            sp.size = (0.75 + R() * 0.72) * scale
+            sp.max = 0.42 + R() * 0.62; sp.life = sp.max
+            sp.shellScale = scale
+            sp.burn = 0.12 + R() * 0.06
+            sparks.append(sp)
+        }
     }
 
     // ------------------------------------------------------------------ effekter (bruges af julekalenderen)

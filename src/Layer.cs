@@ -411,7 +411,7 @@ namespace JuleHygge
                 fireReady = true;
                 return;
             }
-            if (c.Nytaar) DrawFireworkTrails(ScreenBounds.X, ScreenBounds.Y);
+            DrawFireworkTrails(ScreenBounds.X, ScreenBounds.Y);
             FinishFrame(dt);
         }
 
@@ -1160,10 +1160,28 @@ namespace JuleHygge
             canvas.Save(System.IO.Path.Combine(fireworksOutput, "fireworks-" + shot + ".png"), ImageFormat.Png);
         }
 
+        void DrawGreeting()
+        {
+            float size = Math.Min(H * .05f, W * .055f);
+            using (var path = new GraphicsPath())
+            using (var outline = new Pen(Color.FromArgb(230, 43, 26, 12), size * .10f))
+            using (var gold = new SolidBrush(Color.FromArgb(255, 227, 151)))
+            using (var layout = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                path.AddString(Lang.T("★ Godt nytår! ★"), SystemFonts.MessageBoxFont.FontFamily,
+                    (int)FontStyle.Bold, size, new PointF(W * .5f, H * .061f), layout);
+                outline.LineJoin = LineJoin.Round;
+                RectangleF bounds = path.GetBounds(null, outline);
+                Mark(bounds.X - 3, bounds.Y - 3, bounds.Width + 6, bounds.Height + 6);
+                g.DrawPath(outline, path);
+                g.FillPath(gold, path);
+            }
+        }
+
         void DrawSantaAndSparks(bool includeTrails = true)
         {
             float ox = ScreenBounds.X, oy = ScreenBounds.Y;
-            if (includeTrails && c.Nytaar) DrawFireworkTrails(ox, oy);
+            if (includeTrails) DrawFireworkTrails(ox, oy);
             foreach (var sp in c.Sparks)
             {
                 if (sp.Comet) continue;
@@ -1224,7 +1242,8 @@ namespace JuleHygge
                 }
             }
             // (New Year's flyer is a volley of rockets: particles, no figure)
-            if (!c.SantaActive || c.Nytaar) return;
+            if (c.GreetingVisible) DrawGreeting();
+            if (!c.SantaActive || c.FireworkFlight) return;
 
             float sc = c.SantaScale * 1.1f;
             float sx = c.SantaX - ox, sy = c.SantaY - oy;

@@ -122,6 +122,8 @@ pub struct Controller {
     update_check: Option<(Receiver<crate::updater::Outcome>, bool)>,
 
     /// Seconds since start, as a double (see `SceneState::time`).
+    greeting_time: f64,
+    greeting_flight: bool,
     time: f64,
     wind: f32,
     wind_target: f32,
@@ -203,6 +205,8 @@ impl Controller {
             // JULE_UPDATE_DELAY=N: the first check after N seconds (testing)
             update_timer: std::env::var("JULE_UPDATE_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(60.0),
             update_check: None,
+            greeting_time: 0.0,
+            greeting_flight: false,
             time: 0.0,
             wind: 0.0,
             wind_target: 0.0,
@@ -647,7 +651,23 @@ impl Controller {
     /// midnight about a minute of the big effect: rockets one after the other over every screen (unless they are
     /// switched off), a burst of confetti, the guests jump, and the new year's number in sparks. With the sound on,
     /// twelve strokes of a bell first, and the tune after them. (`UpdateNewYear` on Windows.)
+    fn remember_greeting(&mut self, year: i32) {
+        self.new_year.greeting_until = self.time + 9.0;
+        self.cfg.greeting_year = year;
+        self.cfg.save();
+    }
+
     fn update_new_year(&mut self) {
+        let today = self.last_day;
+        if self.new_year.greeting_ready(self.greeting_time, today, self.cfg.greeting_year)
+            && matches!(self.cfg.theme, 4 | 6) && self.cfg.santa && !self.screens.is_empty()
+        {
+            let screens = self.screen_infos();
+            self.remember_greeting(today.year());
+            self.write_year(&screens, today.year());
+            self.figures.firework_show(&screens, 1);
+            self.greeting_flight = true;
+        }
         if self.cfg.theme != 4 {
             self.new_year.rest();
             return;
@@ -674,6 +694,7 @@ impl Controller {
                 }
                 crate::new_year::Moment::Midnight => {
                     crate::log::debug(&format!("midnight: {year}"));
+                    self.remember_greeting(year);
                     self.storm_until = self.time + 35.0;
                     self.write_year(&screens, year);
                     let muted = self.cfg.pause_fullscreen && self.fullscreen.is_some();
@@ -762,7 +783,7 @@ impl Controller {
         let autumn = self.cfg.theme == 1;
         let muertos = self.cfg.theme == 2;
         let halloween = self.cfg.theme == 3;
-        let nytaar = self.cfg.theme == 4;
+        let nytaar = self.cfg.theme == 4 || self.greeting_flight;
         let karneval = self.cfg.theme == 5;
         let rhein = self.rhein();
         let ghosts_blow = self.figures.ghosts_blow;
@@ -1022,6 +1043,8 @@ impl Controller {
     /// Ends Santa's trip and the plow run, as if they had arrived, when the overlay stops (lock, screen saver,
     /// display off) or frames stalled (e.g. after suspend): otherwise they stay "on the way" while nothing moves.
     fn finish_runs(&mut self) {
+        self.greeting_flight = false;
+        self.new_year.greeting_until = -1.0;
         self.figures.finish_runs();
         self.window_snow.finish();
         self.sounds.hub.stop_all();
@@ -1087,6 +1110,7 @@ impl Controller {
                 crate::log::debug(&format!("frames stalled for {gap:.1} s"));
                 self.finish_runs();
             }
+            if gap <= 2.0 { self.greeting_time += gap as f64; }
             let dt = gap.min(0.1);
             last = now;
             self.time += dt as f64;
@@ -1105,7 +1129,8 @@ impl Controller {
             self.figures.autumn = autumn;
             self.figures.muertos = muertos;
             self.figures.halloween = halloween;
-            self.figures.nytaar = nytaar;
+            self.greeting_flight &= self.figures.santa.is_some();
+            self.figures.nytaar = nytaar || self.greeting_flight;
             self.figures.karneval = karneval;
             self.figures.rhein = self.rhein();
             self.figures.update(dt, self.time, &screens, self.cfg.santa && self.cfg.theme != 6, self.cfg.plow);
@@ -1156,7 +1181,8 @@ impl Controller {
                 },
                 build: children.then_some(&self.build),
                 // (New Year's flyer is a volley of rockets: no figure is drawn for it)
-                santa: if nytaar { None } else { self.figures.santa.as_ref() },
+                greeting: self.time < self.new_year.greeting_until,
+                santa: if self.figures.nytaar { None } else { self.figures.santa.as_ref() },
                 sparks: &self.figures.sparks,
                 plow: Some(&self.figures.plow),
                 window_snow: self.cfg.window_snow,
@@ -1171,6 +1197,7 @@ impl Controller {
                 kite: self.cfg.kite,
                 nytaar,
                 rockets: &self.figures.rockets,
+                clouds: &self.figures.clouds,
                 embers: &self.figures.embers,
                 clock,
                 clock_key,

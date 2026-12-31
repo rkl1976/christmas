@@ -374,6 +374,9 @@ final class ScreenOverlay {
     private var lightsSprite: Sprite!, santaSprite: Sprite!, plowSprite: Sprite!
     var snowmanSprite: Sprite!
     private var sparkPool: DotPool!
+    private let fireCanvas = FireworkCanvas()
+    private let fireLayer = CALayer()
+    private let greetingLayer = CATextLayer()
     private let groundFill = CAShapeLayer(), groundLine = CAShapeLayer()
     private static let skiFrames: [[CGImage?]] = (0..<4).map { i in
         guard let url = Bundle.main.url(forResource: "skier\(i)", withExtension: "png"),
@@ -568,7 +571,15 @@ final class ScreenOverlay {
         lightsLayer.frame = root.bounds
         lightsLayer.isHidden = true
         root.addSublayer(lightsLayer)
+        fireLayer.frame = root.bounds
+        fireLayer.actions = ["contents": NSNull(), "hidden": NSNull()]
+        root.addSublayer(fireLayer)
         sparkPool = DotPool(in: root, screenHeight: h)
+        greetingLayer.isHidden = true
+        greetingLayer.contentsScale = backingScale
+        greetingLayer.alignmentMode = .center
+        greetingLayer.actions = ["hidden": NSNull(), "string": NSNull()]
+        root.addSublayer(greetingLayer)
         santaSprite = Sprite(parent: root, screenHeight: h, scale: scale) { [weak self] g in self?.drawSanta(g) }
         // autumn's kite: its string is a shape layer, the kite a small sprite at the string's end
         kiteString.frame = root.bounds
@@ -1179,28 +1190,15 @@ final class ScreenOverlay {
     // ------------------------------------------------------------------ julemanden og gnister
     private func renderSparks() {
         let ox = screenBounds.minX, oy = screenBounds.minY
+        fireCanvas.render(fireLayer, live: !isVirtual && c.snapshot == nil,
+                          stars: c.sparks, rockets: c.rockets, clouds: c.fireClouds,
+                          time: c.time, bounds: screenBounds, scale: backingScale)
         sparkPool.begin()
-        for sp in c.sparks {
+        for sp in c.sparks where !sp.comet && !sp.exhaust {
             let x = sp.x - ox, y = sp.y - oy
-            if !sp.comet && (x < -20 || y < -20 || x > W + 20 || y > H + 20) { continue }
+            if x < -20 || y < -20 || x > W + 20 || y > H + 20 { continue }
             let life = sp.star ? min(1, sp.life) : sp.holds ? min(1, sp.life / 0.3) : sp.life / sp.max
-            if sp.comet {
-                let age = min(1.92 * sp.burn, sp.max - sp.life)
-                let reach = (exp(sp.drag * age) - 1) / sp.drag
-                let dx = sp.vx * reach
-                let dy = sp.vy * reach - sp.gravity / sp.drag * (reach - age)
-                if max(x, x - dx) < -32 || min(x, x - dx) > W + 32 { continue }
-                if max(y, y - dy) < -32 || min(y, y - dy) > H + 32 { continue }
-                let fade = min(1, sp.life / (sp.drag > 1.5 ? 0.35 : 1.45))
-                let length = max(sp.size * 2, hypot(dx, dy))
-                let image = images.burstDots[(sp.colour - 1) % images.burstDots.count]
-                let angle = atan2(dy, dx)
-                sparkPool.add(image, x: x - dx / 2, y: y - dy / 2, w: length, h: sp.size * 2.4,
-                              opacity: fade, rotation: angle)
-                let glow = sp.size * 10
-                sparkPool.add(image, x: x, y: y, w: glow, h: glow, opacity: fade * 0.46)
-                sparkPool.add(images.whiteDot, x: x, y: y, w: sp.size * 1.6, h: sp.size * 1.6, opacity: fade)
-            } else if sp.colour > 0 {
+            if sp.colour > 0 {
                 // a rocket's spark in its burst's colour
                 sparkPool.add(images.burstDots[(sp.colour - 1) % images.burstDots.count], x: x, y: y, w: sp.size * 2.2, h: sp.size * 2.2, opacity: life)
             } else if sp.star {
@@ -1213,17 +1211,30 @@ final class ScreenOverlay {
             }
         }
         // New Year's rockets on their way up: a bright point (their tails are sparks)
-        for r in c.rockets {
+        for r in c.rockets where !r.grand {
             let x = r.x - ox, y = r.y - oy
             if x < -20 || y < -20 || x > W + 20 || y > H + 20 { continue }
             sparkPool.add(images.whiteGlint, x: x, y: y, w: 14 * r.scale, h: 14 * r.scale, opacity: 1)
         }
         sparkPool.end()
+        if c.greetingVisible && greetingLayer.isHidden {
+            let size = min(H * 0.05, W * 0.055)
+            let message = NSAttributedString(string: L("★ Godt nytår! ★"), attributes: [
+                .font: NSFont.boldSystemFont(ofSize: size),
+                .foregroundColor: NSColor(calibratedRed: 1, green: 0.89, blue: 0.59, alpha: 1),
+                .strokeColor: NSColor(calibratedRed: 0.17, green: 0.10, blue: 0.05, alpha: 1),
+                .strokeWidth: -3.0
+            ])
+            let height = ceil(message.size().height) + 2
+            greetingLayer.frame = CGRect(x: 0, y: H * 0.939 - height / 2, width: W, height: height)
+            greetingLayer.string = message
+        }
+        greetingLayer.isHidden = !c.greetingVisible
     }
 
     private func renderSanta() {
         // (New Year's flyer is a volley of rockets: particles, no figure)
-        guard c.santaActive, c.theme != .nytaar else { santaSprite.hide(); return }
+        guard c.santaActive, !c.fireworkFlight else { santaSprite.hide(); return }
         let sc = c.santaScale * 1.1
         let (sx, sy) = flyerPoint
         if sx < -330 * sc || sx > W + 330 * sc || sy < -150 * sc || sy > H + 150 * sc { santaSprite.hide(); return }

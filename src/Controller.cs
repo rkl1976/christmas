@@ -371,6 +371,8 @@ namespace JuleHygge
         // way" and the jingle keeps looping.
         void FinishRuns()
         {
+            greetingUntil = -1;
+            grandVolley = false;
             if (SantaActive || Plow.Active) ErrorLog.Debug("finish runs: santa=" + SantaActive + " plow=" + Plow.Active);
             if (SantaActive) { SantaActive = false; santaNext = 60 + R() * 120; }
             Sparks.Clear();
@@ -553,6 +555,7 @@ namespace JuleHygge
             // frames stopped for a while (e.g. a screen saver we got no notice of): let Santa and the plow arrive
             if (now - lastT > 2 && lastT > 0) FinishRuns();
             float dt = (float)Math.Min(0.1, now - lastT);
+            if (lastT > 0 && now - lastT <= 2) greetingTime += now - lastT;
             lastT = now;
             Time += dt;
             AdvanceBeat(dt);
@@ -807,7 +810,7 @@ namespace JuleHygge
                 float margin = 330 * SantaScale;
                 float presence = Math.Max(0, Math.Min(1, Math.Min(SantaX - (santaMinX - margin), (santaMaxX + margin) - SantaX) / margin));
                 bool on = SantaActive && Cfg.Sound && !SoundMuted;
-                bool autumn = Autumn, christmas = Christmas, muertos = Muertos;
+                bool autumn = Autumn, christmas = Christmas && !FireworkFlight, muertos = Muertos;
                 float pan = (SantaX - santaMinX) / span * 2 - 1;
                 // only this trip's tune plays; any other one still fading out keeps being updated until it is silent
                 for (int i = 0; i < jingles.Length; i++)
@@ -825,7 +828,7 @@ namespace JuleHygge
                 if ((Cfg.Sound && halloween) || witchTune.Playing)
                     witchTune.Update(on && halloween ? presence * Math.Min(1f, flyerDepth) * Volume : 0, pan, dt);
                 // New Year's rockets go up to "Auld Lang Syne" (at midnight the tune waits for the bell's twelve strokes)
-                bool nytaar = Nytaar;
+                bool nytaar = FireworkFlight;
                 if ((Cfg.Sound && nytaar) || auldTune.Playing)
                     auldTune.Update(on && nytaar && Time >= tuneHoldUntil ? presence * Volume : 0, 0, dt);
                 // carnival's truck has its drums, and the Rhineland's wagon a brass band (a recording)
@@ -954,6 +957,7 @@ namespace JuleHygge
                 marchTune.Rate = 1;
             }
             SantaPhase = 0;
+            grandVolley = false;
             SantaActive = true;
             PlanGifts();   // (Christmas: he drops a gift or two on the way, see Gifts.cs)
         }
@@ -965,7 +969,7 @@ namespace JuleHygge
                 if (Cfg.Santa) { santaNext -= dt; if (santaNext <= 0) { LaunchSanta(true); santaNext = 60 + R() * 120; } }
                 return;
             }
-            if (Nytaar) { UpdateVolley(dt); return; }
+            if (FireworkFlight) { UpdateVolley(dt); return; }
             SantaX += SantaDir * SantaSpeed * dt;
             SantaPhase += dt;
             if (Christmas) sparkAcc += dt * 45;   // Santa leaves a trail of sparks; the geese and the butterflies do not
@@ -1061,8 +1065,8 @@ namespace JuleHygge
         public readonly List<Rocket> Rockets = new List<Rocket>();
         double volleyLength;
         bool grandVolley;
-        public bool FirePixelsActive { get { return Nytaar && (Plumes.Count > 0 || Sparks.Exists(s => s.Comet)); } }
-        public bool WideShow { get { return layers.Count > 1 && Nytaar && grandVolley && SantaActive; } }
+        public bool FirePixelsActive { get { return Plumes.Count > 0 || Sparks.Exists(s => s.Comet); } }
+        public bool WideShow { get { return layers.Count > 1 && grandVolley && SantaActive; } }
         int nextFan;
         // A fan of staggered launches, then overlapping gold shells with blue centres.
         static readonly float[] fanTimes = { 0, 1.38f, 2.26f, 3.47f };
@@ -1317,8 +1321,38 @@ namespace JuleHygge
             ErrorLog.Debug("tray: '" + text + "'");
         }
 
+        double greetingDue = -1, greetingUntil = -1, greetingCheck, greetingTime;
+        public bool GreetingVisible { get { return Time < greetingUntil; } }
+        public bool FireworkFlight { get { return Nytaar || (grandVolley && SantaActive); } }
+
+        void RememberGreeting(int year)
+        {
+            greetingUntil = Time + 9;
+            Cfg.GreetingYear = year;
+            Cfg.Save();
+        }
+
+        void UpdateGreeting()
+        {
+            if (greetingTime < greetingCheck || greetingTime < greetingDue) return;
+            greetingCheck = greetingTime + 1;
+            DateTime now = ClockNow;
+            if (now.Month != 1 || now.Day > 7 || Cfg.GreetingYear >= now.Year)
+            {
+                greetingDue = -1;
+                return;
+            }
+            if (greetingDue < 0) { greetingDue = greetingTime + 120; return; }
+            if (!(Winter || Nytaar) || !Cfg.Santa || BossMode || layers.Count == 0) return;
+            RememberGreeting(now.Year);
+            WriteYear(now.Year);
+            LaunchVolley(11, 0.85f, true);
+            ErrorLog.Debug("New Year greeting " + now.Year);
+        }
+
         void UpdateNewYear(float dt)
         {
+            UpdateGreeting();
             if (!Nytaar)
             {
                 SetTrayText("");
@@ -1351,6 +1385,7 @@ namespace JuleHygge
         void Midnight()
         {
             ErrorLog.Debug("midnight: " + newYearAt.Year);
+            RememberGreeting(newYearAt.Year);
             midnightUntil = Time + 60;
             StormUntil = Time + 35;
             jumpAt = Time;
@@ -1422,13 +1457,13 @@ namespace JuleHygge
 
         // Leave space for the garland above and the main bursts below.
         // Four digits including the gaps span 25.1 grid cells across seven rows.
-        void WriteYear()
+        void WriteYear(int year = 0)
         {
             foreach (var o in layers)
             {
                 var b = o.ScreenBounds;
                 float height = Math.Min(b.Height * .105f, b.Width * .24f * 7 / 25.1f);
-                WriteInSparks(newYearAt.Year, b.X + b.Width * .5f, b.Y + b.Height * .16f, height, 9, o.S);
+                WriteInSparks(year == 0 ? newYearAt.Year : year, b.X + b.Width * .5f, b.Y + b.Height * .16f, height, 9, o.S);
             }
         }
 

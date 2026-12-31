@@ -108,12 +108,14 @@ pub struct SceneState<'a> {
     /// New Year's rockets on their way up and the sparks of their bursts (and of the numbers written in sparks),
     /// in global coordinates.
     pub rockets: &'a [Rocket],
+    pub clouds: &'a [crate::figures::FireCloud],
     pub embers: &'a [Ember],
     /// What New Year's clock shows: the hour hand's and the minute hand's turn (0..1 round the face), and the
     /// second hand's in the last minute before midnight. `clock_key` changes whenever a hand has moved enough to
     /// be drawn again (every minute; every second in the last one).
     pub clock: (f64, f64, Option<f64>),
     pub clock_key: i32,
+    pub greeting: bool,
     pub clock_caption: &'a str,
     /// The last minutes before midnight: the guests on the clock's screen stand round it.
     pub gather: bool,
@@ -667,6 +669,7 @@ impl Layer {
         self.draw_ledge_carnival(st);
         self.draw_santa_and_sparks(st);
         self.draw_embers(st);
+        if st.greeting { self.draw_greeting(); }
         self.draw_kite(dt, st);
         if st.skiers { self.draw_skiers(st.time); }
         self.draw_elves(st, st.folk);
@@ -1226,9 +1229,11 @@ mod tests {
             kite: false,
             nytaar: false,
             rockets: &[],
+            clouds: &[],
             embers: &[],
             clock: (0.0, 0.0, None),
             clock_key: 0,
+            greeting: false,
             clock_caption: "",
             gather: false,
             carnival: 0,
@@ -1649,6 +1654,7 @@ mod tests {
                 snow_amount: 2.0,
                 snowman_stage: 12,
                 rockets: &f.rockets,
+                clouds: &f.clouds,
                 embers: &f.embers,
                 clock: (turn / 12.0, turn.fract(), (i > 600).then_some((t * 3.0).fract())),
                 clock_key: (t * 3.0) as i32,

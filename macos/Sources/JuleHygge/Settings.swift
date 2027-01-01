@@ -14,6 +14,7 @@ final class Settings {
     var cameraHalloween = 1    // Halloween i kameraet: 0 = ingen udklædning, 1 = heksehat, 2 = græskarhoved
     var carnival = 0           // karnevallets form: 0 = automatisk efter sprog og land, 1 = Rio, 2 = Rhinlandet (Carnival)
     var folk = 0               // 0 = automatisk efter sprog og land, ellers 1 nisser, 2 alfer, 3 Wichtel, 4 kabouters, 5 päkapikud (Folk)
+    var statsConsent = false, statsDay = ""
     var autoUpdate = true      // install new GitHub releases by itself
     var lastVersion = ""       // the version that ran last time, to announce an update
     var language = ""          // the menu's language: empty = automatic, or a code such as "en" (Lang)
@@ -89,6 +90,8 @@ final class Settings {
         s.cameraHalloween = max(0, min(2, i("CameraHalloween", s.cameraHalloween)))
         s.folk = Folk(rawValue: i("Folk", s.folk)) != nil ? i("Folk", s.folk) : 0
         s.carnival = Carnival(rawValue: i("Carnival", s.carnival)) != nil ? i("Carnival", s.carnival) : 0
+        s.statsConsent = b("StatsV1", false)
+        s.statsDay = d["StatsV1Day"] ?? ""
         s.autoUpdate = b("AutoUpdate", s.autoUpdate)
         s.lastVersion = d["LastVersion"] ?? ""
         s.language = d["Language"] ?? ""
@@ -114,7 +117,7 @@ final class Settings {
             "Nisser=" + b(nisser), "Lights=" + b(lights), "PauseFullscreen=" + b(pauseFullscreen),
             "Snowman=" + b(snowman), "AllScreens=" + b(allScreens), "Plow=" + b(plow), "Skiers=" + b(skiers), "WindowSnow=" + b(windowSnow), "CameraHat=" + b(cameraHat), "CameraFront=" + b(cameraFront), "CameraBeard=" + b(cameraBeard), "CameraSuit=" + b(cameraSuit), "Sound=" + b(sound), "CameraPausesScreens=" + b(cameraPausesScreens), "PlowSound=" + b(plowSound), "SoundLevel=\(soundLevel)", "LightStyle=\(lightStyle)", "WindowLights=" + b(windowLights), "Autostart=" + b(autostart),
             "SnowLevel=\(snowLevel)", "NisseCount=\(nisseCount)", "PowerSave=\(powerSave)", "FrameRate=\(frameRate)",
-            "GreetingYear=\(greetingYear)", "Season=\(season)", "Theme=\(theme)", "Kite=" + b(kite), "CameraHalloween=\(cameraHalloween)", "Folk=\(folk)", "Carnival=\(carnival)", "AutoUpdate=" + b(autoUpdate), "LastVersion=" + lastVersion, "Language=" + language,
+            "GreetingYear=\(greetingYear)", "Season=\(season)", "Theme=\(theme)", "Kite=" + b(kite), "CameraHalloween=\(cameraHalloween)", "Folk=\(folk)", "Carnival=\(carnival)", "StatsV1=" + b(statsConsent), "StatsV1Day=" + statsDay, "AutoUpdate=" + b(autoUpdate), "LastVersion=" + lastVersion, "Language=" + language,
             "SnowmanSeenStage=\(snowmanSeenStage)", "OfrendaSeconds=\(Int(ofrendaSeconds))", "CalendarYear=\(calendarYear)",
             "FirstRun=" + ds(firstRun), "LastDoorNotice=" + ds(lastDoorNotice),
             "OpenedDoors=" + openedDoors.sorted().map(String.init).joined(separator: ","),
@@ -124,5 +127,41 @@ final class Settings {
             // atomically: written to a temp file and swapped in, so a crash never leaves half a file
             try (lines.joined(separator: "\n") + "\n").write(to: Settings.fileURL, atomically: true, encoding: .utf8)
         } catch { ErrorLog.write("save settings: \(error)") }
+    }
+}
+
+private final class StatsTransport: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+extension Settings {
+    func reportDailyStats() {
+        guard statsConsent, ProcessInfo.processInfo.environment["JULE_STATS_PREVIEW"] == "1" else { return }
+        let day = String(Int(Date().timeIntervalSince1970 / 86400))
+        guard statsDay != day else { return }
+        let themes = ["christmas", "autumn", "day-of-the-dead", "halloween", "new-year", "carnival", "winter"]
+        let languages = ["da", "de", "en", "es", "es-MX", "fr", "it", "nl", "pt", "pt-BR", "sv"]
+        let report = ["app":"desktop-hygge", "platform":"macos", "channel":"github",
+                      "version":String(describing: Updater.current),
+                      "theme":themes.indices.contains(theme) ? themes[theme] : "unknown",
+                      "language":languages.first { $0.lowercased() == Lang.code } ?? "unknown",
+                      "id":UUID().uuidString.lowercased().replacingOccurrences(of:"-", with:"")]
+        guard let body = try? JSONSerialization.data(withJSONObject: report),
+              let url = URL(string:"https://app-insights-hub.rkl-3b2.workers.dev/v1/daily") else { return }
+        statsDay = day
+        save()
+        var request = URLRequest(url:url, timeoutInterval:8)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField:"Content-Type")
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        let session = URLSession(configuration:config, delegate:StatsTransport(), delegateQueue:nil)
+        session.dataTask(with:request) { _,_,_ in }.resume()
+        session.finishTasksAndInvalidate()
     }
 }

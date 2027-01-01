@@ -467,6 +467,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         dayTimer -= dt
         if dayTimer <= 0 {
             dayTimer = 30
+            cfg.reportDailyStats()
             checkSeason(startup: false)
             if JuleClock.today != lastDay { updateDaily(startup: false) }
         }

@@ -399,6 +399,17 @@ final class SettingsWindow: NSWindow, NSWindowDelegate {
                  { [L("Automatisk ({0})", Lang.all[Lang.automatic]?.name ?? Lang.automatic)] + Lang.listed.map(\.name) },
                  Array(codes.indices), { codes.firstIndex(of: Lang.all[cfg.language] != nil ? cfg.language : "") ?? 0 },
                  { cfg.language = codes[$0]; Lang.setting = codes[$0] })
+        toggle(plain("Del brugsstatistik"), { cfg.statsConsent }, { enabled in
+            guard enabled else { cfg.statsConsent = false; return }
+            let alert = NSAlert()
+            alert.messageText = L("Del brugsstatistik")
+            alert.informativeText = [L("Hjælp udvikleren med at måle brugen via Cloudflare en gang dagligt."),
+                L("Version, platform, kanal, tema, sprog og et tilfældigt dags-ID."),
+                L("Frivilligt. Slå fra her når som helst.")].joined(separator: "\n")
+            alert.addButton(withTitle: L("Nej tak"))
+            alert.addButton(withTitle: L("Del brugsstatistik"))
+            cfg.statsConsent = alert.runModal() == .alertSecondButtonReturn
+        })
         if Updater.isReleaseBuild {
             toggle(plain("Opdatér automatisk"), { cfg.autoUpdate }, { cfg.autoUpdate = $0 })
             button({ L("Søg efter opdatering nu") }, name: Wording(text: { L("Version {0}", Updater.current) }, shown: { true })) { [unowned self] in

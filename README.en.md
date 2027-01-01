@@ -57,3 +57,5 @@ Quit from the menu: *Quit*.
 Building the app, test aids and how the code is laid out are described in the [Danish README](README.md) (partly in English), in [macos/README.md](macos/README.md) (Danish) and in [linux/README.md](linux/README.md) (English). To add a language, see [assets/sprog/README.md](assets/sprog/README.md).
 
 *This page was translated by a language model and has not been read by a native speaker.*
+
+Usage statistics are off by default. The preview requires explicit consent and a separate test flag.

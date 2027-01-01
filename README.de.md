@@ -57,3 +57,5 @@ Beenden über das Menü: *Beenden*.
 Wie die App gebaut wird, die Testhilfen und der Aufbau des Codes stehen in der [dänischen README](README.md) (teilweise auf Englisch), in [macos/README.md](macos/README.md) (Dänisch) und in [linux/README.md](linux/README.md) (Englisch). Wer eine Sprache hinzufügen möchte, findet die Anleitung in [assets/sprog/README.md](assets/sprog/README.md) (Englisch).
 
 *Diese Seite wurde von einem Sprachmodell übersetzt und nicht von einer Person mit Deutsch als Muttersprache gelesen.*
+
+Nutzungsstatistiken sind standardmäßig deaktiviert. Die Vorschau erfordert Zustimmung und einen separaten Testschalter.

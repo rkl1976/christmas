@@ -57,3 +57,5 @@ Avsluta från menyn: *Avsluta*.
 Hur appen byggs, testhjälpmedel och hur koden är upplagd beskrivs i den [danska README-filen](README.md) (delvis på engelska), i [macos/README.md](macos/README.md) (danska) och i [linux/README.md](linux/README.md) (engelska). Vill du lägga till ett språk, se [assets/sprog/README.md](assets/sprog/README.md) (engelska).
 
 *Den här sidan är översatt av en språkmodell och har inte lästs av någon med svenska som modersmål.*
+
+Användningsstatistik är avstängd som standard. Förhandsversionen kräver samtycke och ett separat testval.

@@ -564,6 +564,15 @@ namespace JuleHygge
                     },
                     numbers, () => Math.Max(0, codes.IndexOf(Lang.All.ContainsKey(Cfg.Language ?? "") ? Cfg.Language : "")),
                     v => { Cfg.Language = codes[v]; Lang.Setting = codes[v]; });
+                Toggle(Plain("Del brugsstatistik"), () => Cfg.StatsConsent, v =>
+                {
+                    Cfg.StatsConsent = v && MessageBox.Show(this,
+                        Lang.T("Hjælp udvikleren med at måle brugen via Cloudflare en gang dagligt.") + "\n" +
+                        Lang.T("Version, platform, kanal, tema, sprog og et tilfældigt dags-ID.") + "\n" +
+                        Lang.T("Frivilligt. Slå fra her når som helst."),
+                        Lang.T("Del brugsstatistik"), MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                        MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+                });
                 if (Updater.SelfUpdates)
                 {
                     Toggle(Plain("Opdatér automatisk"), () => Cfg.AutoUpdate, v => Cfg.AutoUpdate = v);

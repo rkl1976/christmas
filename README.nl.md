@@ -57,3 +57,5 @@ Afsluiten via het menu: *Afsluiten*.
 Hoe je de app bouwt, de testhulpmiddelen en de opbouw van de code staan in de [Deense README](README.md) (deels in het Engels), in [macos/README.md](macos/README.md) (Deens) en in [linux/README.md](linux/README.md) (Engels). Een taal toevoegen? Zie [assets/sprog/README.md](assets/sprog/README.md) (Engels).
 
 *Deze pagina is vertaald door een taalmodel en niet gelezen door iemand met Nederlands als moedertaal.*
+
+Gebruiksstatistieken staan standaard uit. De testversie vereist toestemming en een aparte testoptie.

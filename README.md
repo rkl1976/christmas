@@ -128,3 +128,5 @@ Al grafik tegnes i koden, så der ikke er billedfiler.
 ## Ideer til næste version
 - Sne der lægger sig på toppen af åbne vinduer
 - JuleHygge Kamera (Teams background) on Windows — needs a virtual camera driver and person segmentation, so it is a separate project (researched 2026-11-25: possible on Windows 11 without a kernel driver, see [docs/windows-kamera.md](docs/windows-kamera.md))
+
+Optional usage statistics are off by default. The preview requires explicit consent and a separate test flag.

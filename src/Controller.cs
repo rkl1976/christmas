@@ -564,6 +564,7 @@ namespace JuleHygge
             if (dayTimer <= 0)
             {
                 dayTimer = 30;
+                DailyStats.Check(Cfg);
                 CheckSeason(false);
                 if (JuleClock.Today != lastDay) UpdateDaily(false);
             }

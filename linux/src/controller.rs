@@ -1278,6 +1278,7 @@ impl Controller {
         self.day_timer -= dt;
         if self.day_timer <= 0.0 {
             self.day_timer = 30.0;
+            self.cfg.report_stats();
             let mut next = self.cfg.clone();
             if next.check_season() {
                 self.cfg.season = next.season;

@@ -248,7 +248,7 @@ fn draw_thaw(cr: &Context, b: &crate::snowman_build::SnowmanBuild, x: f64, y: f6
     for index_j in 0..3 {
         let j: f64 = index_j as f64;
         let mass: f64 = pick(j,low,mid,head);
-        let rx: f64 = pick(j,14.0,10.0,7.5) * f64::sqrt(mass) + 3.0 * f64::sin(mass * 3.14159);
+        let rx: f64 = pick(j,14.0,10.0,7.5) * f64::sqrt(mass) + 3.0 * f64::sin(mass * PI);
         let ry: f64 = pick(j,14.0,10.0,7.5) * mass;
         let cx: f64 = pick(j,-2.0 * (1.0 - low),-2.0 * lean,fx);
         let cy: f64 = pick(j,root,chest,fy);
@@ -295,7 +295,7 @@ fn draw_thaw(cr: &Context, b: &crate::snowman_build::SnowmanBuild, x: f64, y: f6
     let nose: f64 = ease(12.0,13.2,t);
     let nx: f64 = fx + 3.0 + (14.0 - fx) * nose;
     let ny: f64 = fy + 0.2 + (-4.2 - fy) * nose * nose + 10.0 * ease(39.0,46.0,t);
-    let turn: f64 = 1.5 * f64::sin(nose * 3.14159) + 0.12;
+    let turn: f64 = 1.5 * f64::sin(nose * PI) + 0.12;
     points.clear();
     points.push((nx, ny - 1.3));
     points.push((nx + 9.0 * f64::cos(turn), ny + 9.0 * f64::sin(turn)));
@@ -317,9 +317,9 @@ fn draw_thaw(cr: &Context, b: &crate::snowman_build::SnowmanBuild, x: f64, y: f6
     // A rigid knitted cap tips off the melting crown, bounces and settles on the left.
     let hat: f64 = ease(9.0,11.0,t);
     let bounce: f64 = ease(11.0,12.0,t);
-    let tilt: f64 = -0.33 * ease(1.0,9.0,t) - 1.96 * hat + 0.2 * f64::sin(bounce * 3.14159);
+    let tilt: f64 = -0.33 * ease(1.0,9.0,t) - 1.96 * hat + 0.2 * f64::sin(bounce * PI);
     let hx: f64 = fx * (1.0 - hat) - 20.0 * hat;
-    let hy: f64 = face - 7.0 * head + (-9.0 - face + 7.0 * head) * hat * hat - 3.0 * f64::sin(bounce * 3.14159) + 17.0 * ease(38.0,51.0,t);
+    let hy: f64 = face - 7.0 * head + (-9.0 - face + 7.0 * head) * hat * hat - 3.0 * f64::sin(bounce * PI) + 17.0 * ease(38.0,51.0,t);
     let u: f64 = f64::cos(tilt);
     let v: f64 = f64::sin(tilt);
     points.clear();

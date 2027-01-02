@@ -13,7 +13,7 @@ namespace JuleHygge
 
         public static void Check(Settings cfg)
         {
-            if (!cfg.StatsConsent || Environment.GetEnvironmentVariable("JULE_STATS_PREVIEW") != "1") return;
+            if (!cfg.StatsConsent) return;
             string day = DateTime.UtcNow.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
             if (cfg.StatsDay == day) return;
             string lang = Array.Find(Languages, x => x.Equals(Lang.Code, StringComparison.OrdinalIgnoreCase));

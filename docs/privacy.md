@@ -1,17 +1,17 @@
 # Privacy policy: Desktop Hygge (Microsoft Store)
 
-*Last updated: 27 December 2026*
+*Last updated: 2 January 2027*
 
 Desktop Hygge is the Microsoft Store version of JuleHygge, a seasonal overlay that draws snow, Christmas lights
 and small figures on your desktop.
 
 ## What the app collects
 
-The released Store app does not send usage statistics. Updates come through Microsoft Store.
+Updates come through Microsoft Store.
 
-## Optional statistics in development builds
+## Optional usage statistics
 
-Reporting is off by default. It requires both a separate preview flag and your explicit permission.
+Reporting is off by default. It requires your explicit permission in Settings or the Linux tray menu.
 You can withdraw permission at any time using the same statistics switch. Withdrawal stops future
 reports. An already submitted report cannot be linked back to your installation for individual removal.
 
@@ -20,8 +20,7 @@ Cloudflare Worker. It contains the app name, version, operating system family, d
 channel, selected theme, interface language and a fresh random report ID. The app stores your
 choice and the day of the last attempt locally. It sends no account, hardware identifier,
 window title or screen content. Cloudflare processes network information such as the IP address
-to handle the request. The statistics database has no IP address field. Collection is currently
-disabled on the server. When enabled, a daily job is designed to replace individual reports
+to handle the request. The statistics database has no IP address field. A daily job is designed to replace individual reports
 with category counts after the UTC day ends. If processing fails, deletion waits for a successful run.
 
 ## Local features
@@ -51,13 +50,11 @@ If this policy changes, the new version will be posted here with a new date. Que
 
 ## Privatlivspolitik (dansk)
 
-Den udgivne Store-app sender ingen brugsstatistik. I testversioner kræver deling både en særskilt
-testindstilling og dit samtykke. Du kan altid slå fremtidig deling fra samme sted. Appen gemmer
+Brugsstatistik er som standard slået fra og kræver dit samtykke. Du kan altid slå fremtidig deling fra samme sted. Appen gemmer
 dit valg og datoen for seneste forsøg lokalt. For at måle daglig brug kan udvikleren via Cloudflare
 modtage appnavn, version, platform, distributionskanal, tema, sprog og et nyt tilfældigt dags-ID
 én gang pr. UTC-døgn. Cloudflare behandler IP-adressen ved forbindelsen. Statistikdatabasen har
-intet IP-felt. Serveren modtager i øjeblikket ingen statistik. Ved aktivering erstatter en daglig
-kørsel enkeltrapporter med optællinger efter døgnets afslutning. Ved fejl afventer sletningen
+intet IP-felt. En daglig kørsel erstatter enkeltrapporter med optællinger efter døgnets afslutning. Ved fejl afventer sletningen
 næste vellykkede kørsel. Indsendte rapporter kan ikke genfindes ud fra din installation.
 Lad deling være slået fra for børn.
 

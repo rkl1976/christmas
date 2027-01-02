@@ -58,4 +58,4 @@ Wie die App gebaut wird, die Testhilfen und der Aufbau des Codes stehen in der [
 
 *Diese Seite wurde von einem Sprachmodell übersetzt und nicht von einer Person mit Deutsch als Muttersprache gelesen.*
 
-Nutzungsstatistiken sind standardmäßig deaktiviert. Die Vorschau erfordert Zustimmung und einen separaten Testschalter.
+Nutzungsstatistiken sind standardmäßig deaktiviert. Du kannst die Freigabe jederzeit in den Einstellungen oder im Linux-Tray-Menü ändern.

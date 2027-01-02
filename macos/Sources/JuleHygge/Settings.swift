@@ -96,8 +96,8 @@ final class Settings {
         s.cameraHalloween = max(0, min(2, i("CameraHalloween", s.cameraHalloween)))
         s.folk = Folk(rawValue: i("Folk", s.folk)) != nil ? i("Folk", s.folk) : 0
         s.carnival = Carnival(rawValue: i("Carnival", s.carnival)) != nil ? i("Carnival", s.carnival) : 0
-        s.statsConsent = b("StatsV1", false)
-        s.statsDay = d["StatsV1Day"] ?? ""
+        s.statsConsent = b("StatsV2", false)
+        s.statsDay = d["StatsV2Day"] ?? ""
         s.autoUpdate = b("AutoUpdate", s.autoUpdate)
         s.lastVersion = d["LastVersion"] ?? ""
         s.language = d["Language"] ?? ""
@@ -123,7 +123,7 @@ final class Settings {
             "Nisser=" + b(nisser), "Lights=" + b(lights), "PauseFullscreen=" + b(pauseFullscreen),
             "Snowman=" + b(snowman), "AllScreens=" + b(allScreens), "Plow=" + b(plow), "Skiers=" + b(skiers), "WindowSnow=" + b(windowSnow), "CameraHat=" + b(cameraHat), "CameraFront=" + b(cameraFront), "CameraBeard=" + b(cameraBeard), "CameraSuit=" + b(cameraSuit), "Sound=" + b(sound), "CameraPausesScreens=" + b(cameraPausesScreens), "PlowSound=" + b(plowSound), "SoundLevel=\(soundLevel)", "LightStyle=\(lightStyle)", "WindowLights=" + b(windowLights), "Autostart=" + b(autostart),
             "SnowLevel=\(snowLevel)", "NisseCount=\(nisseCount)", "PowerSave=\(powerSave)", "FrameRate=\(frameRate)",
-            "GreetingYear=\(greetingYear)", "Season=\(season)", "Theme=\(theme)", "Kite=" + b(kite), "CameraHalloween=\(cameraHalloween)", "Folk=\(folk)", "Carnival=\(carnival)", "StatsV1=" + b(statsConsent), "StatsV1Day=" + statsDay, "AutoUpdate=" + b(autoUpdate), "LastVersion=" + lastVersion, "Language=" + language,
+            "GreetingYear=\(greetingYear)", "Season=\(season)", "Theme=\(theme)", "Kite=" + b(kite), "CameraHalloween=\(cameraHalloween)", "Folk=\(folk)", "Carnival=\(carnival)", "StatsV2=" + b(statsConsent), "StatsV2Day=" + statsDay, "AutoUpdate=" + b(autoUpdate), "LastVersion=" + lastVersion, "Language=" + language,
             "SnowmanSeenStage=\(snowmanSeenStage)", "OfrendaSeconds=\(Int(ofrendaSeconds))", "CalendarYear=\(calendarYear)",
             "FirstRun=" + ds(firstRun), "LastDoorNotice=" + ds(lastDoorNotice),
             "OpenedDoors=" + openedDoors.sorted().map(String.init).joined(separator: ","),
@@ -145,7 +145,7 @@ private final class StatsTransport: NSObject, URLSessionTaskDelegate {
 
 extension Settings {
     func reportDailyStats() {
-        guard statsConsent, ProcessInfo.processInfo.environment["JULE_STATS_PREVIEW"] == "1" else { return }
+        guard statsConsent else { return }
         let day = String(Int(Date().timeIntervalSince1970 / 86400))
         guard statsDay != day else { return }
         let themes = ["christmas", "autumn", "day-of-the-dead", "halloween", "new-year", "carnival", "winter"]

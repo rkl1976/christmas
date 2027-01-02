@@ -210,8 +210,8 @@ impl Settings {
             snow_level: i("SnowLevel", def.snow_level).clamp(0, 3),
             elf_count: i("NisseCount", def.elf_count).clamp(1, 12),
             power_save: i("PowerSave", def.power_save).clamp(0, 2),
-            stats_consent: b("StatsV1", false),
-            stats_day: d.get("StatsV1Day").cloned().unwrap_or_default(),
+            stats_consent: b("StatsV2", false),
+            stats_day: d.get("StatsV2Day").cloned().unwrap_or_default(),
             auto_update: b("AutoUpdate", def.auto_update),
             last_version: d.get("LastVersion").cloned().unwrap_or_default(),
             language: d.get("Language").cloned().unwrap_or_default(),
@@ -259,8 +259,8 @@ impl Settings {
             format!("Kite={}", b(self.kite)),
             format!("Folk={}", self.folk),
             format!("Carnival={}", self.carnival),
-            format!("StatsV1={}", b(self.stats_consent)),
-            format!("StatsV1Day={}", self.stats_day),
+            format!("StatsV2={}", b(self.stats_consent)),
+            format!("StatsV2Day={}", self.stats_day),
             format!("AutoUpdate={}", b(self.auto_update)),
             format!("LastVersion={}", self.last_version),
             format!("Language={}", self.language),
@@ -382,8 +382,9 @@ mod tests {
     #[test]
     fn stats_require_explicit_consent() {
         assert!(!Settings::parse("").stats_consent);
-        assert!(!Settings::parse("StatsV1=true").stats_consent);
-        let mut cfg = Settings::parse("StatsV1=1");
+        assert!(!Settings::parse("StatsV1=1").stats_consent);
+        assert!(!Settings::parse("StatsV2=true").stats_consent);
+        let mut cfg = Settings::parse("StatsV2=1");
         assert!(cfg.stats_consent);
         cfg.stats_consent = false;
         cfg.report_stats();
@@ -445,7 +446,7 @@ mod tests {
 
 impl Settings {
     pub fn report_stats(&mut self) {
-        if !self.stats_consent || std::env::var("JULE_STATS_PREVIEW").as_deref() != Ok("1") {
+        if !self.stats_consent {
             return;
         }
         let day = chrono::Utc::now().format("%Y%m%d").to_string();

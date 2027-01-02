@@ -58,4 +58,4 @@ Hur appen byggs, testhjälpmedel och hur koden är upplagd beskrivs i den [dansk
 
 *Den här sidan är översatt av en språkmodell och har inte lästs av någon med svenska som modersmål.*
 
-Användningsstatistik är avstängd som standard. Förhandsversionen kräver samtycke och ett separat testval.
+Användningsstatistik är avstängd som standard. Du kan ändra ditt val i inställningarna eller i Linux-menyn.

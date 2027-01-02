@@ -58,4 +58,4 @@ Building the app, test aids and how the code is laid out are described in the [D
 
 *This page was translated by a language model and has not been read by a native speaker.*
 
-Usage statistics are off by default. The preview requires explicit consent and a separate test flag.
+Usage statistics are off by default. Enable sharing in settings or the Linux tray menu. You can turn it off there at any time. See [privacy](docs/privacy.md).

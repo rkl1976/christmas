@@ -38,7 +38,7 @@ namespace JuleHygge
         public int Carnival = 0;           // which carnival: 0 = automatic by language and region, 1 = Rio, 2 = the Rhineland (Controller.Carnival)
         public bool StatsConsent;
         public string StatsDay = "";
-        static string StatsKey { get { return Program.IsPackaged ? "StoreStatsV1" : "StatsV1"; } }
+        static string StatsKey { get { return Program.IsPackaged ? "StoreStatsV2" : "StatsV2"; } }
         public bool AutoUpdate = true;     // install new GitHub releases by itself
         public string LastVersion = "";  // the version that ran last time, to announce an update
         public string Language = "";     // the menu's language: empty = automatic, or a code such as "en" (see Lang)

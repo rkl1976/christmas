@@ -58,4 +58,4 @@ Hoe je de app bouwt, de testhulpmiddelen en de opbouw van de code staan in de [D
 
 *Deze pagina is vertaald door een taalmodel en niet gelezen door iemand met Nederlands als moedertaal.*
 
-Gebruiksstatistieken staan standaard uit. De testversie vereist toestemming en een aparte testoptie.
+Gebruiksstatistieken staan standaard uit. Je kunt je keuze altijd wijzigen in de instellingen of in het Linux-systeemvak.

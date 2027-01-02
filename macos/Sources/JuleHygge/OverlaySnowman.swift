@@ -2,7 +2,7 @@ import AppKit
 import QuartzCore
 
 /// The snowman the children build in the Christmas theme (SnowmanBuild has the story; as `src/LayerSnowman.cs`).
-/// This part lets the plow run it down and draws the snowman, the three children and their snowballs on the
+/// This part draws the snowman, the three children and their snowballs on the
 /// primary screen.
 ///
 /// The snowman's balls and what it wears are one sprite, redrawn only when something in it has moved. Each child

@@ -4,8 +4,7 @@ using System.Drawing.Drawing2D;
 
 namespace JuleHygge
 {
-    // The snowman the children build in the Christmas theme (SnowmanBuild has the story). This part lets the
-    // plow run it down and draws the snowman, the three children and their snowballs on the primary screen.
+    // The snowman the children build in the Christmas theme (SnowmanBuild has the story). This part draws the snowman, the three children and their snowballs on the primary screen.
     partial class Layer
     {
         // The children's clothes: jacket, trousers, knitted hat, its pompom, mittens, and a scarf (or empty).

@@ -3,7 +3,7 @@ import Foundation
 /// The snowman in the Christmas theme (as `src/SnowmanBuild.cs`, line for line): three children build it at the
 /// bottom of the primary screen in about 15 minutes. They roll the three balls one by one, lift them on top of
 /// each other and dress it (eyes, nose, buttons, arms, smile, scarf, hat). When it is finished they cheer and
-/// have a snowball fight, and a few minutes later the snow plow comes by and runs it down. The children then
+/// have a snowball fight while the snow melts over a minute. The children then
 /// walk to another place and start again.
 ///
 /// This class is only the story; ScreenOverlay (OverlaySnowman.swift) moves it on the screen, lets the plow run
@@ -170,7 +170,7 @@ final class SnowmanBuild {
             middle.vx = (middle.x - x1) / dt
             head.vx = (head.x - x2) / dt
         }
-        // (nothing is worn once the plow has run it down: the build's clock stands still until they begin again)
+        // (nothing is worn once the snow has melted: the build's clock stands still until they begin again)
         dressed = !built || t < Self.dressStart ? 0 : min(Self.items, Int((t - Self.dressStart) / Self.itemTime))
     }
 

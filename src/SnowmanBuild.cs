@@ -4,14 +4,13 @@ using System.Globalization;
 
 namespace JuleHygge
 {
-    // The snowman in the Christmas theme (Windows only so far): three children build it on the taskbar of the
+    // The snowman in the Christmas theme: three children build it on the taskbar of the
     // primary screen in about 15 minutes. They roll the three balls one by one, lift them on top of each other
     // and dress it (eyes, nose, buttons, arms, smile, scarf, hat). When it is finished they cheer and have a
-    // snowball fight, and a few minutes later the snow plow comes by and runs it down. The children then walk
+    // snowball fight while the snow melts over a minute. The children then walk
     // to another place and start again.
     //
-    // This class is only the story; Layer (LayerSnowman.cs) moves it on the screen, lets the plow run it down
-    // and draws it. Positions are in logical units (pixels / Layer.S) from the primary screen's left edge, and
+    // This class is only the story; Layer (LayerSnowman.cs) moves it on the screen, draws the thaw. Positions are in logical units (pixels / Layer.S) from the primary screen's left edge, and
     // heights are above the ground. The state lives in the Controller, so it survives the layers being rebuilt.
     // JULE_SNOWMAN_SPEED=N runs it N times faster (for testing).
     class SnowmanBuild
@@ -48,7 +47,7 @@ namespace JuleHygge
         public readonly List<Snowball> Snowballs = new List<Snowball>();
         public float SiteX;
         public int Dressed;           // how many of the Items are on
-        public int State;             // 0 walking to the place, 1 building, 2 finished, 3 run down
+        public int State;             // 0 walking to the place, 1 building, 2 finished, 3 melted
         public float T;               // seconds into the build
         public float Melt { get { return State == Finished ? stateTimer / 60f : 0; } }
         public bool JustFinished;     // true for the one update in which the snowman was finished
@@ -212,7 +211,7 @@ namespace JuleHygge
                 Middle.Vx = (Middle.X - x1) / dt;
                 Head.Vx = (Head.X - x2) / dt;
             }
-            // (nothing is worn once the plow has run it down: the build's clock stands still until they begin again)
+            // (nothing is worn once the snow has melted: the build's clock stands still until they begin again)
             Dressed = !built || t < DressStart ? 0 : Math.Min(Items, (int)((t - DressStart) / ItemTime));
         }
 

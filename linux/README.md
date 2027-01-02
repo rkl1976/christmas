@@ -84,7 +84,7 @@ quick crashes; `pkill -x JuleHygge` stops both. Test flags and `JULE_NO_SUPERVIS
 | `Theme=5` (and `Carnival=1` or `2`) in the settings file | Carnival: Rio's parade (1) or the Rhineland's (2; 0 = by language and region, as the Wichtel). `OfrendaSeconds=39600` is the finished float, `--santa` sends the band truck (the street sweepers wait while it is out, so not together with `--plow`); `--sound-test` writes `karneval-trommer` and `karneval-rhein` |
 | `JULE_HALLOWEEN_PLOV=heks` or `=spoegelser` | Halloween (`Theme=3`): fixes whether the witch sweeps or the ghosts blow when the leaves are cleared (otherwise drawn by lot) |
 | `JULE_SNOWMAN_SPEED=N` with `Theme=2` or `3` | builds the ofrenda of De dødes dag (or Halloween's jack-o'-lanterns) N times faster (3600: a step a second); `OfrendaSeconds=N` in the settings file starts it N seconds in (39600 is the finished altar) |
-| `JULE_SNOWMAN_SPEED=N` | the children build the snowman N times faster (30 gives a whole snowman in 30 s and the plow a few seconds later) |
+| `JULE_SNOWMAN_SPEED=N` | the children build the snowman N times faster (30 gives a whole snowman in 30 s and a two-second thaw) |
 | `JULE_SNOWMAN_START=T[,X]` | the snowman starts T seconds into the build (0–899), X units from the primary screen's left edge, instead of somewhere at random |
 | `JULE_WEATHER_TIME=HH:MM` | starts the day's weather at that time of day, to watch a change without waiting (the macOS name `JULE_VEJR_TID` works too) |
 | `JULE_DEBUG=1` | debug lines in `$XDG_RUNTIME_DIR/julehygge-debug.log`, including fps, ms per frame and CPU % every 5 s |

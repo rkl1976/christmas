@@ -1422,7 +1422,7 @@ mod tests {
     fn figures_leave_no_trails() {
         use crate::figures::{Figures, ScreenInfo};
         // one 1280x720 screen with every figure: lights, elves, the children building their snowman, Santa and
-        // the plow (which runs the snowman down on its way)
+        // the passing plow
         let rect = Rect::new(0, 0, 1280, 720);
         let mut l = Layer::new(rect, true, 1.0, 11).unwrap();
         l.heap.fill(18.0 * l.s);

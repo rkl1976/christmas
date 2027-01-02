@@ -1,11 +1,11 @@
 //! The snowman in the Christmas theme (as `src/SnowmanBuild.cs` and `SnowmanBuild.swift`, line for line): three
 //! children build it at the bottom of the primary screen in about 15 minutes. They roll the three balls one by
 //! one, lift them on top of each other and dress it (eyes, nose, buttons, arms, smile, scarf, hat). When it is
-//! finished they cheer and have a snowball fight, and a few minutes later the snow plow comes by and runs it down.
+//! finished they cheer and have a snowball fight while the snow melts over a minute.
 //! The children then walk to another place and start again.
 //!
 //! This is only the story; `layer/build.rs` draws it on the primary screen, and the controller owns it (so it
-//! survives the screens being rebuilt), tells it where the plow is and sends the plow when it asks. Positions are
+//! survives the screens being rebuilt), tells it where the plow is so the children can wave. Positions are
 //! in logical units (pixels / the screen's figure scale) from the primary screen's left edge, and heights are
 //! above the ground.
 //! `JULE_SNOWMAN_SPEED=N` runs it N times faster, and `JULE_SNOWMAN_START=T[,X]` starts T seconds into the build
@@ -378,7 +378,7 @@ impl SnowmanBuild {
         for (b, x0) in self.balls.iter_mut().zip(before) {
             b.vx = if dt > 0.0 { (b.x - x0) / dt } else { 0.0 };
         }
-        // (nothing is worn once the plow has run it down: the build's clock stands still until they begin again)
+        // (nothing is worn once the snow has melted: the build's clock stands still until they begin again)
         self.dressed = if !built || t < DRESS_START { 0 } else { (((t - DRESS_START) / ITEM_TIME) as i32).min(ITEMS) };
     }
 

@@ -1,6 +1,5 @@
 //! The snowman the children build in the Christmas theme (`snowman_build.rs` has the story), on the primary
-//! screen: the balls, what the snowman wears, the three children and their snowballs, and the chunks of snow when
-//! the plow runs it down. Ported from `src/LayerSnowman.cs`.
+//! screen: the balls, what the snowman wears, the three children and their snowballs, and the melting snow. Ported from `src/LayerSnowman.cs`.
 //!
 //! Windows draws these before the snow pile, which then covers their feet. Here the pile is a cached image drawn
 //! first (`ground.rs`), so they are drawn after it and cut off along the pile's top instead, which looks the

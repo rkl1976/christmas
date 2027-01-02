@@ -3,7 +3,7 @@ import Foundation
 /// The snowman in the Christmas theme (as `src/SnowmanBuild.cs`, line for line): three children build it at the
 /// bottom of the primary screen in about 15 minutes. They roll the three balls one by one, lift them on top of
 /// each other and dress it (eyes, nose, buttons, arms, smile, scarf, hat). When it is finished they cheer and
-/// have a snowball fight, and a few minutes later the snow plow comes by and runs it down. The children then
+/// have a snowball fight while the snow melts over a minute. The children then
 /// walk to another place and start again.
 ///
 /// This class is only the story; ScreenOverlay (OverlaySnowman.swift) moves it on the screen, lets the plow run
@@ -38,7 +38,7 @@ final class SnowmanBuild {
 
     final class Snowball { var x: F = 0, y: F = 0, vx: F = 0, vy: F = 0, targetX: F = 0, life: F = -1 }
 
-    enum State { case walking, building, finished, runDown }
+    enum State { case walking, building, finished, melted }
 
     let bottom = Ball(), middle = Ball(), head = Ball()
     let balls: [Ball]
@@ -48,7 +48,7 @@ final class SnowmanBuild {
     private(set) var dressed = 0             // how many of the items are on
     private(set) var state = State.walking
     private(set) var t: F = 0                // seconds into the build
-    var wantsPlow = false                    // the Controller sends the plow (and this is cleared)
+    var melt: F { state == .finished ? stateTimer / 60 : 0 }
     private(set) var justFinished = false    // true for the one update in which the snowman was finished
 
     private static let gravity: F = 110
@@ -57,7 +57,7 @@ final class SnowmanBuild {
         return f > 0 ? F(f) : 1
     }()
     private var started = false
-    private var clock: F = 0, plowAt: F = -1, stateTimer: F = 0, throwTimer: F = 0, wanderTimer: F = 0
+    private var stateTimer: F = 0, throwTimer: F = 0, wanderTimer: F = 0
     private var nextThrower = 0
 
     init() { balls = [bottom, middle, head] }
@@ -74,7 +74,6 @@ final class SnowmanBuild {
 
     func update(_ dt: F, _ widthU: F) {
         let dt = dt * speed
-        clock += dt
         justFinished = false
         let lo = Self.playHalfWidth + 40, hi = max(lo, widthU - Self.playHalfWidth - 40)
         if !started {
@@ -105,14 +104,11 @@ final class SnowmanBuild {
                 stateTimer = 0
                 throwTimer = 3
                 justFinished = true
-                plowAt = clock + 120 + R() * 120
-                ErrorLog.debug("snowman: finished, the plow comes in \(Int(plowAt - clock)) s")
             }
         case .finished:
             stateTimer += dt
-            // If the plow cannot come now (already out, or switched off), ask again a minute later.
-            if plowAt >= 0 && clock >= plowAt { wantsPlow = true; plowAt = clock + 60 }
-        case .runDown:
+            if stateTimer >= 60 { finishMelt() }
+        case .melted:
             stateTimer -= dt
             if stateTimer <= 0 && !kids.contains(where: { $0.waving }) { moveOn(lo, hi) }
         }
@@ -123,12 +119,9 @@ final class SnowmanBuild {
         updateSnowballs(dt)
     }
 
-    /// The plow has reached the snowman: it is gone, and the children start again elsewhere after a while.
-    func runOver() {
-        state = .runDown
+    private func finishMelt() {
+        state = .melted
         stateTimer = 5
-        plowAt = -1
-        wantsPlow = false
         snowballs.removeAll()
         for b in balls { b.present = false }
         dressed = 0
@@ -177,7 +170,7 @@ final class SnowmanBuild {
             middle.vx = (middle.x - x1) / dt
             head.vx = (head.x - x2) / dt
         }
-        // (nothing is worn once the plow has run it down: the build's clock stands still until they begin again)
+        // (nothing is worn once the snow has melted: the build's clock stands still until they begin again)
         dressed = !built || t < Self.dressStart ? 0 : min(Self.items, Int((t - Self.dressStart) / Self.itemTime))
     }
 

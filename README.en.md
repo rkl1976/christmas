@@ -2,7 +2,7 @@
 
 [Dansk](README.md) · [English](README.en.md) · [Svenska](README.sv.md) · [Deutsch](README.de.md) · [Nederlands](README.nl.md)
 
-A small Christmas overlay for Windows, macOS and Linux: snow falls over your desktop and settles on the taskbar and on your windows, Santa flies past in his sleigh with reindeer (and Rudolph), little figures walk along the bottom of the screen and swap gifts, Christmas lights hang along the top, children build a snowman (and the snow plow runs it down), and there is an advent calendar with 24 doors.
+A small Christmas overlay for Windows, macOS and Linux: snow falls over your desktop and settles on the taskbar and on your windows, Santa flies past in his sleigh with reindeer (and Rudolph), little figures walk along the bottom of the screen and swap gifts, Christmas lights hang along the top, children build a snowman, and there is an advent calendar with 24 doors.
 
 **Winter and New Year** - In New Year, start the fireworks show from the tray menu or use Ctrl+Alt+Shift+S on Windows (Control+Option+Shift+S on macOS). At midnight, five waves play automatically if rockets are enabled. If you missed midnight, leave the app running for two minutes between January 1 and 7. With rockets enabled, New Year and Winter show a one-time fireworks greeting in your selected language with the year in sparks. Christmas switches to New Year on 27 December. The menu counts down the days to New Year's Eve, then the time to midnight. At 01:00 on 1 January, after the fireworks, Winter brings snow, a snowplow, children playing and four cross-country skiers. The skiers cross adjacent screens together, changing direction and order on each pass. On Windows, open What's new to switch to New Year or Winter and turn the skiers on or off. Christmas returns on 1 December. A manual choice lasts until the next seasonal change. Other themes stay selected.
 
@@ -23,7 +23,7 @@ A small Christmas overlay for Windows, macOS and Linux: snow falls over your des
 - **Keyboard shortcuts (Windows and macOS):** a few keys work from any program, and can be changed in the settings window. `Ctrl+Alt+Shift+H` hides everything at once and mutes the sound until you press it again (handy when you share your screen); others send Santa or the snow plow, switch the sound, and open the settings. On macOS it is ⌃⌥⇧ instead of Ctrl+Alt+Shift.
 - **Christmas lights (Windows and macOS):** choose their style in the settings: coloured bulbs, a warm white string, small warm lights, icicle lights, a spruce garland with lights and woven hearts, or an American string of large coloured bulbs with running light.
 - **Advent calendar:** from 1 December you can open a new door every day. Behind the doors are jokes, cosy tips and Christmas facts, and some doors set off an effect: Santa, a blizzard, a party or a shower of stars.
-- **Snowman:** three children build a snowman on the taskbar in about a quarter of an hour: they roll the balls, lift them onto each other and give it eyes, a carrot nose, buttons, arms, a smile, a scarf and a hat. When it is finished they cheer and have a snowball fight, and a few minutes later the snow plow comes by and runs it down. Then the children go somewhere else and start again.
+- **Snowman:** three children build a snowman on the taskbar in about a quarter of an hour: they roll the balls, lift them onto each other and give it eyes, a carrot nose, buttons, arms, a smile, a scarf and a hat. When it is finished they cheer and have a snowball fight while the snowman melts into a puddle over one minute. Then the children go somewhere else and start again.
 - **Snow plow:** drives out and clears the snow when the pile gets high.
 - **Sound** is off until you switch it on in the menu: sleigh bells and a tune for Santa, engine and horn for the snow plow.
 - **Autumn theme:** the menu "Theme" swaps the snow for falling leaves, Santa for migrating geese and the snowman for a scarecrow.
@@ -57,3 +57,5 @@ Quit from the menu: *Quit*.
 Building the app, test aids and how the code is laid out are described in the [Danish README](README.md) (partly in English), in [macos/README.md](macos/README.md) (Danish) and in [linux/README.md](linux/README.md) (English). To add a language, see [assets/sprog/README.md](assets/sprog/README.md).
 
 *This page was translated by a language model and has not been read by a native speaker.*
+
+Usage statistics are off by default. The preview requires explicit consent and a separate test flag.

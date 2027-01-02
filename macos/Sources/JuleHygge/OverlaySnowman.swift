@@ -2,7 +2,7 @@ import AppKit
 import QuartzCore
 
 /// The snowman the children build in the Christmas theme (SnowmanBuild has the story; as `src/LayerSnowman.cs`).
-/// This part lets the plow run it down and draws the snowman, the three children and their snowballs on the
+/// This part draws the snowman, the three children and their snowballs on the
 /// primary screen.
 ///
 /// The snowman's balls and what it wears are one sprite, redrawn only when something in it has moved. Each child
@@ -32,41 +32,8 @@ extension ScreenOverlay {
         let b = build
         let plowHere = plowActive
         for k in b.kids { k.waving = plowHere && abs(k.x * S - plowX) < 170 * S }
-        let blade = plowHere ? plowX + plowDir * 72 * S * plowScale : F.nan
-        // Only where the blade arrives this frame: a snowman begun behind the plow, after it has passed, stays.
-        if plowHere && b.hasSnow && !lastBlade.isNaN {
-            for ball in b.balls where ball.present {
-                let near = ball.x * S - plowDir * ball.r * S   // the ball's side facing the plow
-                if (blade - near) * plowDir >= 0 && (lastBlade - near) * plowDir < 0 { runDownSnowman(); break }
-            }
-        }
-        lastBlade = blade
         b.update(dt, W / S)
         if b.justFinished { c.snowmanCelebrate(on: self) }
-        // a few minutes after the children have finished their snowman, the plow comes by and runs it down
-        if b.wantsPlow { b.wantsPlow = false; c.plowWanted(by: self) }
-    }
-
-    /// The plow's blade has reached the snowman: it flies apart in chunks of snow, into the pile before the blade.
-    private func runDownSnowman() {
-        let b = build
-        for ball in b.balls where ball.present {
-            let bx = ball.x * S, by = buildGround(bx) - ball.y * S
-            let n = 4 + Int(ball.r * 1.6)
-            for _ in 0..<n {
-                let p = PlowBit()
-                p.x = bx + (R() - 0.5) * ball.r * S
-                p.y = by + (R() - 0.5) * ball.r * S
-                p.vx = plowDir * (60 + R() * 150) * S
-                p.vy = -(70 + R() * 170) * S
-                p.max = 2; p.life = 2
-                p.size = (1.5 + R() * 3) * S
-                plowBits.append(p)
-            }
-            c.plow.pushed += ball.r * ball.r * 2 * S
-        }
-        ErrorLog.debug("snowman: run down by the plow at x=\(Int(b.siteX)) (\(Int(b.t)) s into the build)")
-        b.runOver()
     }
 
     func hideBuild() {
@@ -95,6 +62,10 @@ extension ScreenOverlay {
             r = r.union(CGRect(x: bx - rr * 1.1, y: buildGround(bx) - 2 * S, width: rr * 2.2, height: 4 * S))
         }
         if b.dressed > 0 { r = r.union(CGRect(x: sx - 30 * S, y: gy - 72 * S, width: 60 * S, height: 74 * S)); key += " \(Int(gy * 2))" }
+        if b.melt > 0 {
+            r = CGRect(x:sx - 40*S, y:gy - 76*S, width:80*S, height:90*S)
+            key += " melt-\(Int(b.melt * 600))"
+        }
         if r.isNull { snowmanSprite.hide(); snowmanKey = "" } else {
             r = r.integral
             key += " \(Int(r.minX)) \(Int(r.minY)) \(Int(r.width)) \(Int(r.height))"
@@ -110,12 +81,195 @@ extension ScreenOverlay {
     func drawBuild(_ g: CGContext) {
         let b = build
         let sx = b.siteX * S, gy = buildGround(sx)
+        if b.melt > 0 { drawThaw(g, b, sx, gy); return }
         if b.bottom.present {
             let bx = b.bottom.x * S, r = b.bottom.r * S
             g.fillEllipse(C(60, 80, 110, 50), bx - r * 1.1, buildGround(bx) - 2 * S, r * 2.2, 4 * S)
         }
         for ball in b.balls where ball.present { drawBuildBall(g, ball) }
         if b.dressed > 0 { drawSnowmanDress(g, b.dressed, sx, gy) }
+    }
+
+    private func drawThaw(_ g: CGContext, _ b: SnowmanBuild, _ x: F, _ y: F) {
+        g.saveGState()
+        defer { g.restoreGState() }
+        g.translateBy(x: x, y: y)
+        g.scaleBy(x: S, y: S)
+        let elapsed = Double(b.melt) * 60
+        var points = [(F,F)]()
+        func ease(_ a: Double, _ b: Double, _ time: Double) -> Double {
+            let u = min(1, max(0, (time-a)/(b-a)))
+            return u*u*(3-2*u)
+        }
+        func pick(_ j: Double, _ a: Double, _ b: Double, _ c: Double) -> Double {
+            j == 0 ? a : j == 1 ? b : c
+        }
+        func oval(_ color: CGColor, _ x: Double, _ y: Double, _ rx: Double, _ ry: Double) {
+            if rx > 0 && ry > 0 { g.fillEllipse(color, x-rx, y-ry, 2*rx, 2*ry) }
+        }
+
+        // All coordinates are relative to the snow line. The three masses lose volume at different rates.
+        let t: Double = elapsed
+        let wash: Double = ease(51.0,60.0,t)
+        let low: Double = 1.0 - ease(6.0,54.0,t)
+        let mid: Double = 1.0 - ease(4.0,43.0,t)
+        let head: Double = 1.0 - ease(2.0,31.0,t)
+        let lean: Double = ease(7.0,21.0,t)
+        let fall: Double = ease(19.0,20.2,t)
+        let root: Double = -3.0 - 11.0 * low
+        let chest: Double = root - 10.0 * low - 11.0 * mid
+        let face: Double = chest - 9.0 * mid - 6.0 * head + 2.0 * lean
+        let fx: Double = 4.0 * lean + 11.0 * fall
+        let fy: Double = face + (-6.0 - face) * fall + 4.0 * wash
+        let pool: Double = ease(0.0,40.0,t) * (1.0 - wash)
+        let river: Double = 9.0 * wash * wash
+        let edge: Double = -5.0 + river
+
+        // Scalloped shoreline, darker contact edge, shallow glints.
+        if pool > 0.001 {
+            let width: Double = 32.0 * sqrt(pool)
+            for indexj in 0..<3 {
+                let j: Double = Double(indexj)
+                let inset: Double = 1.0 - j * 0.09
+                points.removeAll(keepingCapacity: true)
+                for indexi in 0..<64 {
+                    let i: Double = Double(indexi)
+                    let a: Double = i * 0.09817477
+                    let ripple: Double = 1.0 + 0.083 * sin(5.0 * a + t * 0.24) + 0.052 * sin(9.0 * a - t * 0.15) + 0.045 * cos(13.0 * a)
+                    points.append((width * inset * ripple * cos(a) + wash * 5.0, edge + 4.0 * pool * inset * ripple * sin(a) - j * 0.35))
+                }
+                g.fillPoly([C(40, 88, 123, 160), C(105, 173, 207, 224), C(174, 220, 233, 208)][Int(j)], points)
+            }
+            for indexj in 0..<6 {
+                let j: Double = Double(indexj)
+                let gl: Double = sin(t * 1.6 + j * 2.0)
+                oval(C(241, 253, 255, 202), width * (j * 0.29 - 0.8) + wash * 5.0, edge - 1.0 + pool * 1.7 * sin(j * 4.0 + t * 0.7), pool * (1.9 + gl), 0.34)
+            }
+            for indexj in 0..<3 {
+                let j: Double = Double(indexj)
+                let slip: Double = ease(47.0 + j * 2.0,56.0 + j * 1.8,t)
+                let bead: Double = ease(16.0 + j * 4.0,35.0,t) * (1.0 - slip)
+                oval(C(138, 197, 221, 228), (j * 15.0 - 16.0) + 3.0 * slip, -4.0 + 8.0 * slip, bead * 2.0, bead * 0.9)
+            }
+        }
+
+        // The branches pivot, then drop separately under gravity.
+        for indexj in 0..<2 {
+            let j: Double = Double(indexj)
+            let side: Double = 2.0 * j - 1.0
+            let slip: Double = ease(14.0 + j * 6.0,26.0 + j * 6.0,t)
+            let detach: Double = ease(28.0 + j * 4.0,29.0 + j * 4.0,t)
+            let angle: Double = -0.57 + 1.24 * slip - 0.61 * detach
+            let ax: Double = side * (8.0 + 3.0 * slip)
+            let ay: Double = chest - 3.0 + (-3.0 - chest) * detach + 7.0 * ease(38.0 + j * 2.0,48.0 + j * 2.0,t)
+            let tip: Double = min(-3.0 + 10.0 * detach,ay + 16.0 * sin(angle))
+            g.line(C(103, 66, 45, 255), 1.65, ax, ay, ax + side * 14.0 * cos(angle), tip, round: true)
+            g.line(C(143, 104, 74, 255), 0.65, ax, ay - 0.4, ax + side * 14.0 * cos(angle), tip - 0.4, round: true)
+            g.line(C(103, 66, 45, 255), 1.25, ax + side * 9.0 * cos(angle), (ay + 2.0 * tip)/3.0, ax + side * 12.0 * cos(angle), (ay + 2.0 * tip)/3.0 - 5.0 + 4.0 * slip, round: true)
+        }
+
+        // Snow recedes along a rough contour. Highlights stay on the upper left.
+        for indexj in 0..<3 {
+            let j: Double = Double(indexj)
+            let mass: Double = pick(j,low,mid,head)
+            let rx: Double = pick(j,14.0,10.0,7.5) * sqrt(mass) + 3.0 * sin(mass * 3.14159)
+            let ry: Double = pick(j,14.0,10.0,7.5) * mass
+            let cx: Double = pick(j,-2.0 * (1.0 - low),-2.0 * lean,fx)
+            let cy: Double = pick(j,root,chest,fy)
+            if mass > 0.016 {
+                for indexk in 0..<6 {
+                    let k: Double = Double(indexk)
+                    let h: Double = k * 0.111
+                    points.removeAll(keepingCapacity: true)
+                    for indexi in 0..<40 {
+                        let i: Double = Double(indexi)
+                        let a: Double = i * 0.15707963
+                        let detail = sin(a * 5.0 + j * 3.0) + 0.6 * cos(a * 9.0 - j) + 0.5 * sin(a * 13.0 + t * 0.25)
+                        let noise = 1.0 + (0.014 + 0.07 * (1.0 - mass)) * detail
+                        points.append((cx + rx * ((1.0 - h) * noise * cos(a) - h * 0.46), cy + ry * ((1.0 - h) * noise * sin(a) - h * 0.68)))
+                    }
+                    g.fillPoly([C(131, 158, 194, 255), C(185, 205, 229, 255), C(213, 227, 243, 255), C(227, 237, 248, 255), C(240, 246, 252, 255), C(249, 252, 255, 255)][Int(k)], points)
+                }
+                for indexk in 0..<13 {
+                    let k: Double = Double(indexk)
+                    let px: Double = sin(k * 4.44 + j) * 0.7
+                    let py: Double = cos(k * 8.39 + j) * 0.57
+                    oval(C(120, 155, 181, 60), cx + px * rx, cy + py * ry, mass * (0.39 + 0.23 * sin(k)), mass * 0.42)
+                }
+            }
+        }
+
+        // Coal and carrot fall at different instants. The face never scales with the snow.
+        for indexj in 0..<5 {
+            let j: Double = Double(indexj)
+            let release: Double = pick(min(2.0,j),14.0,15.2,22.0) + j * 0.9
+            let drop: Double = ease(release,release + 0.85,t)
+            let sx: Double = pick(min(2.0,j),fx + 1.4,fx + 5.4,1.4 - 2.0 * lean)
+            let sy: Double = pick(min(2.0,j),fy - 2.0,fy - 2.0,chest - 4.6 + (j - 2.0) * 4.6)
+            let dx: Double = (j - 2.0) * 6.0 + 3.0
+            let yy: Double = sy + (-4.0 - sy) * drop * drop + 9.0 * ease(41.0 + j,47.0 + j,t)
+            oval(C(39, 50, 61, 255), sx + (dx - sx) * drop, yy, 1.13, 1.06)
+            oval(C(183, 198, 216, 176), sx + (dx - sx) * drop - 0.34, yy - 0.45, 0.32, 0.25)
+        }
+        if t < 14.0 {
+            for indexj in 0..<4 {
+                let j: Double = Double(indexj)
+                oval(C(36, 50, 68, 255), fx + 0.5 + j * 1.7, fy + 3.45 + 0.72 * sin(j), 0.6, 0.6)
+            }
+        }
+        let nose: Double = ease(12.0,13.2,t)
+        let nx: Double = fx + 3.0 + (14.0 - fx) * nose
+        let ny: Double = fy + 0.2 + (-4.2 - fy) * nose * nose + 10.0 * ease(39.0,46.0,t)
+        let turn: Double = 1.5 * sin(nose * 3.14159) + 0.12
+        points.removeAll(keepingCapacity: true)
+        points.append((nx, ny - 1.3))
+        points.append((nx + 9.0 * cos(turn), ny + 9.0 * sin(turn)))
+        points.append((nx - 0.6, ny + 1.3))
+        g.fillPoly(C(235, 118, 35, 255), points)
+        g.line(C(255, 189, 88, 255), 0.6, nx, ny - 0.75, nx + 6.0 * cos(turn), ny + 6.0 * sin(turn) - 0.25, round: true)
+
+        // The scarf slides down the torso and folds onto the snow.
+        let scarf: Double = ease(17.0,35.0,t)
+        let scarfY: Double = chest + 9.0 * mid * (-1.0) + (-6.0 - chest + 9.0 * mid) * scarf + 12.0 * ease(40.0,49.0,t)
+        let scarfX: Double = -6.0 - 8.0 * scarf
+        g.line(C(170, 33, 49, 255), 3.8, scarfX, scarfY, scarfX + 12.0, scarfY + sin(t * 0.32), round: true)
+        g.line(C(223, 48, 60, 255), 3.6, scarfX + 2.0, scarfY, scarfX + 1.0 - 8.0 * scarf, scarfY + 10.0 * (1.0 - scarf), round: true)
+        for indexj in 0..<2 {
+            let j: Double = Double(indexj)
+            g.line(C(252, 242, 222, 255), 0.9, scarfX - 6.0 * scarf, scarfY + (5.0 + j * 2.0) * (1.0 - scarf), scarfX + 3.0 - 9.0 * scarf, scarfY + (5.0 + j * 2.0) * (1.0 - scarf) - 3.0 * scarf, round: true)
+        }
+
+        // A rigid knitted cap tips off the melting crown, bounces and settles on the left.
+        let hat: Double = ease(9.0,11.0,t)
+        let bounce: Double = ease(11.0,12.0,t)
+        let tilt: Double = -0.33 * ease(1.0,9.0,t) - 1.96 * hat + 0.2 * sin(bounce * 3.14159)
+        let hx: Double = fx * (1.0 - hat) - 20.0 * hat
+        let hy: Double = face - 7.0 * head + (-9.0 - face + 7.0 * head) * hat * hat - 3.0 * sin(bounce * 3.14159) + 17.0 * ease(38.0,51.0,t)
+        let u: Double = cos(tilt)
+        let v: Double = sin(tilt)
+        points.removeAll(keepingCapacity: true)
+        for indexi in 0..<21 {
+            let i: Double = Double(indexi)
+            let a: Double = i * 0.15707963
+            points.append((hx + 7.0 * cos(a) * u + 7.0 * sin(a) * v, hy + 7.0 * cos(a) * v - 7.0 * sin(a) * u))
+        }
+        g.fillPoly(C(39, 135, 73, 255), points)
+        for indexj in 0..<6 {
+            let j: Double = Double(indexj)
+            let rib: Double = (j - 2.5) * 2.0
+            g.line(C(92, 177, 112, 184), 0.58, hx + rib * u, hy + rib * v, hx + rib * 0.6 * u + 5.0 * v, hy + rib * 0.6 * v - 5.0 * u, round: true)
+        }
+        g.line(C(23, 100, 60, 255), 2.8, hx - 6.5 * u, hy - 6.5 * v, hx + 6.5 * u, hy + 6.5 * v, round: true)
+        oval(C(246, 250, 255, 255), hx + 7.6 * v, hy - 7.6 * u, 2.35, 2.35)
+
+        // A bead grows at the shaded edge, then accelerates toward the pool.
+        if t < 37.0 {
+            let phase: Double = t * 0.7 - floor(t * 0.7)
+            let dy: Double = chest + 3.0
+            let slide: Double = ease(0.69,1.0,phase)
+            let dx: Double = -10.0 * sqrt(mid) - 2.0 * lean
+            oval(C(121, 191, 227, 221), dx, dy + (-4.0 - dy) * slide * slide, 0.3 + phase * 0.8, 0.4 + phase)
+        }
     }
 
     private func drawBuildBall(_ g: CGContext, _ ball: SnowmanBuild.Ball) {

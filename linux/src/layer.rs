@@ -646,7 +646,6 @@ impl Layer {
         self.update_snow(dt, st);
         self.update_plow(dt, st);
         self.update_elves(dt, st);
-        self.update_build(st);
         self.update_rain(dt, st);
 
         // Clear what was drawn last frame (Cairo must finish before the buffer is touched directly).
@@ -1423,7 +1422,7 @@ mod tests {
     fn figures_leave_no_trails() {
         use crate::figures::{Figures, ScreenInfo};
         // one 1280x720 screen with every figure: lights, elves, the children building their snowman, Santa and
-        // the plow (which runs the snowman down on its way)
+        // the passing plow
         let rect = Rect::new(0, 0, 1280, 720);
         let mut l = Layer::new(rect, true, 1.0, 11).unwrap();
         l.heap.fill(18.0 * l.s);
@@ -1432,7 +1431,6 @@ mod tests {
         f.launch_santa(&info(&l));
         f.send_plow(&info(&l));
         let mut build = SnowmanBuild::new(5);
-        let mut ran_down = false;
         let mut t = 0.0;
         let mut drew_elves = false;
         for _ in 0..1200 {
@@ -1440,7 +1438,6 @@ mod tests {
             f.update(0.05, t, &info(&l), true, true);
             let truck = f.plow.active.then(|| (f.plow.gx / l.s, f.plow.dir));
             build.update(0.05, rect.w as f32 / l.s, truck);
-            ran_down |= !build.run_down.is_empty();
             let st = SceneState {
                 time: t,
                 lights: true,
@@ -1456,7 +1453,6 @@ mod tests {
             drew_elves |= !l.elves.is_empty();
         }
         assert!(drew_elves);
-        assert!(ran_down, "the plow did not reach the snowman");
         assert!(f.plow.pushed > 0.0, "the plow scraped nothing");
         // Everything off: once the last flakes have landed (up to ~40 s on this screen) and the pile has melted,
         // the screen must be completely empty again.
@@ -1487,7 +1483,7 @@ mod tests {
         let mut drawn = false;
         // rolling the bottom ball, two balls, lifting the middle, rolling and lifting the head, dressing, and
         // the last second before it is finished (then cheering and the snowball fight)
-        for (start, frames) in [(20.0, 100), (300.0, 100), (556.0, 100), (700.0, 100), (752.0, 100), (850.0, 100), (899.0, 400)] {
+        for (start, frames) in [(20.0, 100), (300.0, 100), (556.0, 100), (700.0, 100), (752.0, 100), (850.0, 100), (899.0, 1300)] {
             build.state = State::Building;
             build.t = start;
             for frame in 0..frames {

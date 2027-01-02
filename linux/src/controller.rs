@@ -659,7 +659,7 @@ impl Controller {
 
     fn update_new_year(&mut self) {
         let today = self.last_day;
-        if self.new_year.greeting_ready(self.greeting_time, today, self.cfg.greeting_year)
+        if self.cfg.can_greet(today.year()) && self.new_year.greeting_ready(self.greeting_time, today, self.cfg.greeting_year)
             && matches!(self.cfg.theme, 4 | 6) && self.cfg.santa && !self.screens.is_empty()
         {
             let screens = self.screen_infos();
@@ -693,6 +693,7 @@ impl Controller {
                     self.figures.write_in_sparks(second, at, 60.0 * sc.s, 0.95, sc.s);
                 }
                 crate::new_year::Moment::Midnight => {
+                    if !self.cfg.can_greet(year) { continue; }
                     crate::log::debug(&format!("midnight: {year}"));
                     self.remember_greeting(year);
                     self.storm_until = self.time + 35.0;
@@ -1278,6 +1279,7 @@ impl Controller {
         self.day_timer -= dt;
         if self.day_timer <= 0.0 {
             self.day_timer = 30.0;
+            self.cfg.report_stats();
             let mut next = self.cfg.clone();
             if next.check_season() {
                 self.cfg.season = next.season;
@@ -1348,18 +1350,10 @@ impl Controller {
         let pos = layer.snowman_pos();
         let plow = &self.figures.plow;
         let truck = (plow.active && plow.members.contains(&p)).then(|| ((plow.gx - x0) / s, plow.dir));
-        let pushed = self.build.update(dt, width / s, truck);
-        self.figures.plow.pushed += pushed * s;
+        self.build.update(dt, width / s, truck);
         if self.build.just_finished {
             if let Some(pos) = pos {
                 self.figures.snowman_celebrate(pos, s, true);
-            }
-        }
-        if self.build.wants_plow {
-            self.build.wants_plow = false;
-            if self.cfg.plow && !self.figures.plow.active {
-                let screens = self.screen_infos();
-                self.figures.send_plow(&screens);
             }
         }
     }

@@ -26,11 +26,19 @@ namespace JuleHygge
         public bool WindowLights = false;
         public int FrameRate = 20;         // frames/s while the scene is calm: 12, 20, 30 or 60 (same default as macOS)
         public int Season, GreetingYear;
+
+        internal bool CanGreet(int year)
+        {
+            return GreetingYear < year && FirstRun != DateTime.MinValue && FirstRun.Date <= new DateTime(year, 1, 1);
+        }
         public int Theme = 0;              // 0 = jul, 1 = efterår, 2 = de dødes dag, 3 = halloween, 4 = nytår, 5 = karneval (as macOS; see Controller.Autumn, Muertos, Halloween, Nytaar and Karneval)
         public double OfrendaSeconds = 0;  // how long the ofrenda (De dødes dag) has been built on: a step for every hour the app runs
         public bool Kite = true;           // autumn's kite over the primary screen
         public int Folk = 0;               // 0 = automatic by language and region, else 1 nisser, 2 alfer, 3 Wichtel, 4 kabouters, 5 päkapikud (class Folk)
         public int Carnival = 0;           // which carnival: 0 = automatic by language and region, 1 = Rio, 2 = the Rhineland (Controller.Carnival)
+        public bool StatsConsent;
+        public string StatsDay = "";
+        static string StatsKey { get { return Program.IsPackaged ? "StoreStatsV1" : "StatsV1"; } }
         public bool AutoUpdate = true;     // install new GitHub releases by itself
         public string LastVersion = "";  // the version that ran last time, to announce an update
         public string Language = "";     // the menu's language: empty = automatic, or a code such as "en" (see Lang)
@@ -130,6 +138,9 @@ namespace JuleHygge
             s.SnowLevel = Math.Max(0, Math.Min(3, I(d, "SnowLevel", s.SnowLevel)));
             s.NisseCount = Math.Max(1, Math.Min(12, I(d, "NisseCount", s.NisseCount)));
             s.PowerSave = Math.Max(0, Math.Min(2, I(d, "PowerSave", s.PowerSave)));
+            s.StatsConsent = B(d, StatsKey, false);
+            string day;
+            if (d.TryGetValue(StatsKey + "Day", out day)) s.StatsDay = day;
             s.AutoUpdate = B(d, "AutoUpdate", s.AutoUpdate);
             string lv; if (d.TryGetValue("LastVersion", out lv)) s.LastVersion = lv;
             string lg; if (d.TryGetValue("Language", out lg)) s.Language = lg;
@@ -169,7 +180,7 @@ namespace JuleHygge
                     "MarketWallpaper=" + B(MarketWallpaper), "PlowModel=" + PlowModel, "RepeatNews=" + B(RepeatNews),
                     "Nisser=" + B(Nisser), "Lights=" + B(Lights), "PauseFullscreen=" + B(PauseFullscreen),
                     "Snowman=" + B(Snowman), "AllScreens=" + B(AllScreens), "Plow=" + B(Plow), "Skiers=" + B(Skiers), "WindowSnow=" + B(WindowSnow), "Sound=" + B(Sound), "PlowSound=" + B(PlowSound), "SoundLevel=" + SoundLevel, "LightStyle=" + LightStyle, "WindowLights=" + B(WindowLights),
-                    "SnowLevel=" + SnowLevel, "NisseCount=" + NisseCount, "PowerSave=" + PowerSave, "FrameRate=" + FrameRate, "GreetingYear=" + GreetingYear, "Season=" + Season, "Theme=" + Theme, "Kite=" + B(Kite), "Folk=" + Folk, "Carnival=" + Carnival, "AutoUpdate=" + B(AutoUpdate), "LastVersion=" + LastVersion, "Language=" + Language,
+                    "SnowLevel=" + SnowLevel, "NisseCount=" + NisseCount, "PowerSave=" + PowerSave, "FrameRate=" + FrameRate, "GreetingYear=" + GreetingYear, "Season=" + Season, "Theme=" + Theme, "Kite=" + B(Kite), "Folk=" + Folk, "Carnival=" + Carnival, StatsKey + "=" + B(StatsConsent), StatsKey + "Day=" + StatsDay, "AutoUpdate=" + B(AutoUpdate), "LastVersion=" + LastVersion, "Language=" + Language,
                     "SnowmanSeenStage=" + SnowmanSeenStage, "OfrendaSeconds=" + (int)OfrendaSeconds, "CalendarYear=" + CalendarYear,
                     "FirstRun=" + Ds(FirstRun), "LastDoorNotice=" + Ds(LastDoorNotice),
                     "OpenedDoors=" + string.Join(",", OpenedDoors.OrderBy(x => x)),

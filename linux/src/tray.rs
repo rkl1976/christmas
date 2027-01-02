@@ -398,6 +398,16 @@ impl ksni::Tray for AppTray {
         items.push(language_choice(&c.language));
         items.push(MenuItem::Separator);
 
+        items.push(SubMenu {
+            label: lang::tr("Del brugsstatistik"),
+            submenu: vec![
+                disabled(lang::tr("Hjælp udvikleren med at måle brugen via Cloudflare en gang dagligt.")),
+                disabled(lang::tr("Version, platform, kanal, tema, sprog og et tilfældigt dags-ID.")),
+                disabled(lang::tr("Frivilligt. Slå fra her når som helst.")),
+                toggle("Del brugsstatistik".into(), c.stats_consent, |s| &mut s.stats_consent),
+            ],
+            ..Default::default()
+        }.into());
         if crate::updater::is_release_build() {
             items.push(disabled(text::menu_version(&crate::updater::display(crate::updater::current()))));
             items.push(toggle(text::MENU_AUTO_UPDATE.into(), c.auto_update, |s| &mut s.auto_update));

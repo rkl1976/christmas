@@ -50,6 +50,8 @@ pub struct Settings {
     /// Which carnival the Karneval theme shows: 0 = automatic by language and region, 1 = Rio, 2 = the Rhineland
     /// (see `folk::carnival_chosen`). Key `Carnival`.
     pub carnival: i32,
+    pub stats_consent: bool,
+    pub stats_day: String,
     pub auto_update: bool,
     /// The version that ran last time, to announce an update.
     pub last_version: String,
@@ -94,6 +96,8 @@ impl Default for Settings {
             kite: true,
             folk: 0,
             carnival: 0,
+            stats_consent: false,
+            stats_day: String::new(),
             auto_update: true,
             last_version: String::new(),
             language: String::new(),
@@ -122,6 +126,11 @@ pub fn file_path() -> PathBuf {
 }
 
 impl Settings {
+    pub fn can_greet(&self, year: i32) -> bool {
+        { use chrono::Datelike; self.greeting_year < year && self.first_run.is_some_and(|first| first.year() < year ||
+            (first.year() == year && first.ordinal() == 1)) }
+    }
+
     // Keep a manual choice until the next seasonal boundary.
     pub fn check_season(&mut self) -> bool {
         self.apply_season(crate::clock::today(), crate::clock::seconds_of_day())
@@ -137,7 +146,8 @@ impl Settings {
             1 | 2 => year + 6,
             _ => 0,
         };
-        if self.season == season { return false; }
+        let rank = |n: i32| if n % 100 == 6 { n - 7 } else { n };
+        if season == 0 || rank(self.season) >= rank(season) { return false; }
         self.season = season;
         if season != 0 && matches!(self.theme, 0 | 4 | 6) {
             self.theme = season % 100;
@@ -200,6 +210,8 @@ impl Settings {
             snow_level: i("SnowLevel", def.snow_level).clamp(0, 3),
             elf_count: i("NisseCount", def.elf_count).clamp(1, 12),
             power_save: i("PowerSave", def.power_save).clamp(0, 2),
+            stats_consent: b("StatsV1", false),
+            stats_day: d.get("StatsV1Day").cloned().unwrap_or_default(),
             auto_update: b("AutoUpdate", def.auto_update),
             last_version: d.get("LastVersion").cloned().unwrap_or_default(),
             language: d.get("Language").cloned().unwrap_or_default(),
@@ -247,6 +259,8 @@ impl Settings {
             format!("Kite={}", b(self.kite)),
             format!("Folk={}", self.folk),
             format!("Carnival={}", self.carnival),
+            format!("StatsV1={}", b(self.stats_consent)),
+            format!("StatsV1Day={}", self.stats_day),
             format!("AutoUpdate={}", b(self.auto_update)),
             format!("LastVersion={}", self.last_version),
             format!("Language={}", self.language),
@@ -290,6 +304,7 @@ impl Settings {
         self.all_screens = m.all_screens;
         self.pause_fullscreen = m.pause_fullscreen;
         self.window_snow = m.window_snow;
+        self.stats_consent = m.stats_consent;
         self.auto_update = m.auto_update;
         old
     }
@@ -346,6 +361,36 @@ mod tests {
     }
 
     #[test]
+    fn annual_events_survive_restart_and_clock_rollback() {
+        let mut cfg = Settings::default();
+        let date = |day| NaiveDate::from_ymd_opt(2027, 1, day).unwrap();
+        cfg.first_run = Some(date(2));
+        assert!(!cfg.can_greet(2027));
+        cfg.first_run = Some(date(1));
+        assert!(cfg.can_greet(2027));
+        cfg.greeting_year = 2027;
+        cfg.apply_season(date(1), 3600.0);
+        cfg.theme = 4;
+        let mut restored = Settings::parse(&cfg.to_ini());
+        assert!(!restored.can_greet(2027));
+        assert!(restored.can_greet(2028));
+        assert!(!restored.apply_season(date(1), 0.0));
+        assert!(!restored.apply_season(date(3), 0.0));
+        assert_eq!(restored.theme, 4);
+    }
+
+    #[test]
+    fn stats_require_explicit_consent() {
+        assert!(!Settings::parse("").stats_consent);
+        assert!(!Settings::parse("StatsV1=true").stats_consent);
+        let mut cfg = Settings::parse("StatsV1=1");
+        assert!(cfg.stats_consent);
+        cfg.stats_consent = false;
+        cfg.report_stats();
+        assert!(cfg.stats_day.is_empty());
+    }
+
+    #[test]
     fn round_trip() {
         let s = Settings {
             snow_level: 2,
@@ -356,6 +401,8 @@ mod tests {
             folk: 2,
             carnival: 2,
             sound: true,
+            stats_consent: true,
+            stats_day: "20270101".into(),
             last_version: "1.5.0".into(),
             language: "de".into(),
             first_run: NaiveDate::from_ymd_opt(2026, 11, 20),
@@ -393,5 +440,35 @@ mod tests {
         assert_eq!(Settings::parse("Theme=5\nCarnival=7\n").carnival, 2);
         assert_eq!(Settings::parse("Theme=7\n").theme, 0);
         assert_eq!(Settings::parse("Theme=-1\n").theme, 0);
+    }
+}
+
+impl Settings {
+    pub fn report_stats(&mut self) {
+        if !self.stats_consent || std::env::var("JULE_STATS_PREVIEW").as_deref() != Ok("1") {
+            return;
+        }
+        let day = chrono::Utc::now().format("%Y%m%d").to_string();
+        if self.stats_day == day { return; }
+        let themes = ["christmas", "autumn", "day-of-the-dead", "halloween", "new-year", "carnival", "winter"];
+        let theme = themes.get(self.theme as usize).copied().unwrap_or("unknown");
+        let code = crate::lang::code();
+        let language = ["da", "de", "en", "es", "es-MX", "fr", "it", "nl", "pt", "pt-BR", "sv"]
+            .into_iter().find(|s| s.eq_ignore_ascii_case(&code)).unwrap_or("unknown");
+        self.stats_day = day;
+        self.save();
+        let _ = std::thread::Builder::new().name("daily-stats".into()).spawn(move || {
+            use std::io::Read;
+            let mut random = [0u8; 16];
+            if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut random)).is_err() { return; }
+            let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
+            let body = serde_json::json!({
+                "app":"desktop-hygge", "platform":"linux", "channel":"github",
+                "version":crate::VERSION, "theme":theme, "language":language, "id":id
+            });
+            let agent = ureq::AgentBuilder::new().redirects(0).timeout(std::time::Duration::from_secs(8)).build();
+            let _ = agent.post("https://app-insights-hub.rkl-3b2.workers.dev/v1/daily")
+                .set("Content-Type","application/json").send_bytes(body.to_string().as_bytes());
+        });
     }
 }

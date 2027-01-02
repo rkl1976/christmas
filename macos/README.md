@@ -1,6 +1,6 @@
 # JuleHygge til macOS 🎄
 
-Native macOS-udgave (Swift + AppKit + Core Animation) af juleoverlayet. Samme indhold som Windows-versionen: snevejr, sne der lægger sig i bunden af skærmen, julemanden med rensdyr på tværs af skærme, nisser, julelys under menulinjen, børn der bygger en snemand (som sneploven kører ned), sneplov og julekalender med 24 låger.
+Native macOS-udgave (Swift + AppKit + Core Animation) af juleoverlayet. Samme indhold som Windows-versionen: snevejr, sne der lægger sig i bunden af skærmen, julemanden med rensdyr på tværs af skærme, nisser, julelys under menulinjen, børn der bygger en snemand, sneplov og julekalender med 24 låger.
 
 - Bor i **menulinjen** (snefnug-ikonet), ingen Dock-ikon. Klik på ikonet for indstillinger og julekalender.
 - Overlayet ligger over alle vinduer og Docken, men man klikker igennem det. Det følger med til alle Spaces.
@@ -212,7 +212,7 @@ JULE_SETTINGS=$PWD/build/test.ini JULE_DATE=2026-12-13 build/JuleHygge.app/Conte
 | `Sources/JuleHygge/Controller.swift` | Menulinje-menu, hovedløkke, julemanden, effekter, daglige notifikationer, strøm, fuldskærm, autostart |
 | `Sources/JuleHygge/Overlay.swift` | Ét klik-igennem vindue pr. skærm: sne, sneplov, nisser, julelys, høstak |
 | `Sources/JuleHygge/SnowmanBuild.swift` | Snemanden, børnene bygger: kugler, løft, pynt, sneboldkamp, ventetid på sneploven, et nyt sted (som `src/SnowmanBuild.cs`) |
-| `Sources/JuleHygge/OverlaySnowman.swift` | Tegner snemanden, børnene og deres snebolde, og lader sneploven køre snemanden ned (som `src/LayerSnowman.cs`) |
+| `Sources/JuleHygge/OverlaySnowman.swift` | Tegner snemanden, børnene og deres snebolde, og viser snemanden smelte (som `src/LayerSnowman.cs`) |
 | `Sources/JuleHygge/OverlayHalloween.swift` | Halloweens figurer: græskarlygter, heks, flagermus, spøgelser og udklædte børn, lyskæde, katte og edderkopper, og de to, der rydder bladene |
 | `Sources/JuleHygge/OverlayKarneval.swift` | Karnevallets figurer: karnevalsvogn, sambaoptog, orkesterbil, gadefejere, frynseguirlande og tukaner |
 | `Sources/JuleHygge/OverlayKarnevalRhein.swift` | Karnevallets tyske form (Rhinlandet): pragtvogn, rosenmandagsoptog, festvogn, vimpler og narrehuer |

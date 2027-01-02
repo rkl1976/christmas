@@ -1,17 +1,16 @@
 //! The snowman in the Christmas theme (as `src/SnowmanBuild.cs` and `SnowmanBuild.swift`, line for line): three
 //! children build it at the bottom of the primary screen in about 15 minutes. They roll the three balls one by
 //! one, lift them on top of each other and dress it (eyes, nose, buttons, arms, smile, scarf, hat). When it is
-//! finished they cheer and have a snowball fight, and a few minutes later the snow plow comes by and runs it down.
+//! finished they cheer and have a snowball fight while the snow melts over a minute.
 //! The children then walk to another place and start again.
 //!
 //! This is only the story; `layer/build.rs` draws it on the primary screen, and the controller owns it (so it
-//! survives the screens being rebuilt), tells it where the plow is and sends the plow when it asks. Positions are
+//! survives the screens being rebuilt), tells it where the plow is so the children can wave. Positions are
 //! in logical units (pixels / the screen's figure scale) from the primary screen's left edge, and heights are
 //! above the ground.
 //! `JULE_SNOWMAN_SPEED=N` runs it N times faster, and `JULE_SNOWMAN_START=T[,X]` starts T seconds into the build
 //! (at X units from the left edge) instead of somewhere at random (both for testing).
 
-use crate::figures::PLOW_SCALE;
 use crate::rng::Rng;
 
 pub const BUILD_TIME: f32 = 900.0;
@@ -119,7 +118,7 @@ pub enum State {
     Walking,
     Building,
     Finished,
-    RunDown,
+    Melted,
 }
 
 pub struct SnowmanBuild {
@@ -133,24 +132,15 @@ pub struct SnowmanBuild {
     pub state: State,
     /// Seconds into the build.
     pub t: f32,
-    /// The controller sends the plow (and clears this).
-    pub wants_plow: bool,
     /// True for the one update in which the snowman was finished.
     pub just_finished: bool,
-    /// The balls the plow ran down in this update (x, height of the centre, radius): the screen throws them up as
-    /// chunks of snow.
-    pub run_down: Vec<(f32, f32, f32)>,
     rng: Rng,
     speed: f32,
     started: bool,
-    clock: f32,
-    plow_at: f32,
     state_timer: f32,
     throw_timer: f32,
     wander_timer: f32,
     next_thrower: usize,
-    /// Where the plow's blade was in the last update (None: no plow on the screen).
-    last_blade: Option<f32>,
 }
 
 fn sign(v: f32) -> f32 {
@@ -231,19 +221,14 @@ impl SnowmanBuild {
             dressed: 0,
             state: State::Walking,
             t: 0.0,
-            wants_plow: false,
             just_finished: false,
-            run_down: Vec::new(),
             rng: Rng::new(seed),
             speed,
             started: false,
-            clock: 0.0,
-            plow_at: -1.0,
             state_timer: 0.0,
             throw_timer: 0.0,
             wander_timer: 0.0,
             next_thrower: 0,
-            last_blade: None,
         }
     }
 
@@ -257,38 +242,16 @@ impl SnowmanBuild {
         matches!(self.state, State::Building | State::Finished)
     }
 
-    /// One frame. `width_u` is the screen's width in units, and `plow` the truck while it is on this screen's row:
-    /// its x in units from the screen's left edge and its direction. Returns the snow the plow took with it when
-    /// it ran the snowman down (in units; it goes into the pile before the blade).
-    pub fn update(&mut self, dt: f32, width_u: f32, plow: Option<(f32, f32)>) -> f32 {
-        self.run_down.clear();
-        let mut pushed = 0.0;
+    pub fn melt(&self) -> f32 {
+        if self.state == State::Finished { self.state_timer / 60.0 } else { 0.0 }
+    }
+
+    pub fn update(&mut self, dt: f32, width_u: f32, plow: Option<(f32, f32)>) {
         for k in &mut self.kids {
             k.waving = plow.is_some_and(|(px, _)| (k.x - px).abs() < 170.0);
         }
-        let blade = plow.map(|(px, dir)| px + dir * 72.0 * PLOW_SCALE);
-        // Only where the blade arrives this frame: a snowman begun behind the plow, after it has passed, stays.
-        if let (Some((_, dir)), Some(blade), Some(last)) = (plow, blade, self.last_blade) {
-            let reached = self.balls.iter().any(|b| {
-                let near = b.x - dir * b.r; // the ball's side facing the plow
-                b.present && (blade - near) * dir >= 0.0 && (last - near) * dir < 0.0
-            });
-            if reached {
-                for b in self.balls.iter().filter(|b| b.present) {
-                    self.run_down.push((b.x, b.y, b.r));
-                    pushed += b.r * b.r * 2.0;
-                }
-                crate::log::debug(&format!(
-                    "snowman: run down by the plow at x={} ({} s into the build)",
-                    self.site_x as i32, self.t as i32
-                ));
-                self.run_over();
-            }
-        }
-        self.last_blade = blade;
 
         let dt = dt * self.speed;
-        self.clock += dt;
         self.just_finished = false;
         let lo = PLAY_HALF_WIDTH + 40.0;
         let hi = lo.max(width_u - PLAY_HALF_WIDTH - 40.0);
@@ -332,22 +295,13 @@ impl SnowmanBuild {
                     self.state_timer = 0.0;
                     self.throw_timer = 3.0;
                     self.just_finished = true;
-                    self.plow_at = self.clock + 120.0 + self.rng.f() * 120.0;
-                    crate::log::debug(&format!(
-                        "snowman: finished, the plow comes in {} s",
-                        (self.plow_at - self.clock) as i32
-                    ));
                 }
             }
             State::Finished => {
                 self.state_timer += dt;
-                // If the plow cannot come now (already out, or switched off), ask again a minute later.
-                if self.plow_at >= 0.0 && self.clock >= self.plow_at {
-                    self.wants_plow = true;
-                    self.plow_at = self.clock + 60.0;
-                }
+                if self.state_timer >= 60.0 { self.finish_melt(); }
             }
-            State::RunDown => {
+            State::Melted => {
                 self.state_timer -= dt;
                 if self.state_timer <= 0.0 && !self.kids.iter().any(|k| k.waving) {
                     self.move_on(lo, hi);
@@ -359,15 +313,11 @@ impl SnowmanBuild {
         self.set_targets(dt);
         self.move_kids(dt, width_u);
         self.update_snowballs(dt);
-        pushed
     }
 
-    /// The plow has reached the snowman: it is gone, and the children start again elsewhere after a while.
-    fn run_over(&mut self) {
-        self.state = State::RunDown;
+    fn finish_melt(&mut self) {
+        self.state = State::Melted;
         self.state_timer = 5.0;
-        self.plow_at = -1.0;
-        self.wants_plow = false;
         self.snowballs.clear();
         for b in &mut self.balls {
             b.present = false;
@@ -428,7 +378,7 @@ impl SnowmanBuild {
         for (b, x0) in self.balls.iter_mut().zip(before) {
             b.vx = if dt > 0.0 { (b.x - x0) / dt } else { 0.0 };
         }
-        // (nothing is worn once the plow has run it down: the build's clock stands still until they begin again)
+        // (nothing is worn once the snow has melted: the build's clock stands still until they begin again)
         self.dressed = if !built || t < DRESS_START { 0 } else { (((t - DRESS_START) / ITEM_TIME) as i32).min(ITEMS) };
     }
 
@@ -634,7 +584,7 @@ mod tests {
     }
 
     #[test]
-    fn finished_they_cheer_fight_and_ask_for_the_plow() {
+    fn finished_they_cheer_fight_and_melt() {
         let mut b = begun_at(BUILD_TIME - 1.0);
         let mut finished = 0;
         for _ in 0..100 {
@@ -652,37 +602,15 @@ mod tests {
             thrown |= !b.snowballs.is_empty();
         }
         assert!(thrown, "no snowball was thrown");
-        // the plow is asked for 2-4 minutes after the snowman was finished, and again while it does not come
-        assert!(!b.wants_plow);
-        run(&mut b, 240.0);
-        assert!(b.wants_plow);
-        b.wants_plow = false;
-        run(&mut b, 61.0);
-        assert!(b.wants_plow);
-    }
-
-    #[test]
-    fn the_plow_runs_it_down_and_they_start_again_elsewhere() {
-        let mut b = begun_at(BUILD_TIME - 1.0);
-        run(&mut b, 20.0);
+        assert!((0.55..0.58).contains(&b.melt()));
         let site = b.site_x;
-        // the plow drives in from the left at 170 units a second
-        let mut px = -200.0;
-        let mut pushed = 0.0;
-        let mut chunks = 0;
-        while px < 1900.0 {
-            px += 170.0 * 0.05;
-            pushed += b.update(0.05, 1600.0, Some((px, 1.0)));
-            chunks += b.run_down.len();
-            // it stands until the blade is there
-            if px + 72.0 * PLOW_SCALE < site - BOTTOM_R - 1.0 {
-                assert!(b.has_snow(), "gone before the blade reached it (plow at {px}, snowman at {site})");
-            }
+        for i in 0..500 {
+            b.update(0.05, 1600.0, Some((-200.0 + i as f32 * 5.0, 1.0)));
+            assert!(b.has_snow());
         }
-        assert_eq!(chunks, 3, "all three balls fly apart, once");
-        assert!(pushed > 0.0);
+        run(&mut b, 2.0);
         assert!(!b.has_snow());
-        assert_eq!(b.dressed, 0, "nothing is left hanging in the air");
+        assert_eq!(b.dressed, 0);
         // the children walk to another place and build a new one from the start
         run(&mut b, 120.0);
         assert_eq!(b.state, State::Building);

@@ -194,7 +194,8 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         else if d.month == 1 && d.day == 1 && Calendar.current.component(.hour, from: now) == 0 {
             season = (d.year - 1) * 100 + 4
         } else { season = d.month <= 2 ? d.year * 100 + 6 : 0 }
-        guard season != cfg.season else { return }
+        func rank(_ value: Int) -> Int { value % 100 == 6 ? value - 7 : value }
+        guard season != 0, rank(season) > rank(cfg.season) else { return }
         cfg.season = season
         if season != 0 && (theme == .jul || theme == .nytaar) && cfg.theme != season % 100 {
             cfg.theme = season % 100
@@ -935,7 +936,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
         guard greetingTime >= greetingCheck, greetingTime >= greetingDue else { return }
         greetingCheck = greetingTime + 1
         let date = JuleClock.parts(clockNow)
-        guard date.month == 1, date.day <= 7, cfg.greetingYear < date.year else {
+        guard date.month == 1, date.day <= 7, cfg.canGreet(date.year) else {
             greetingDue = -1
             return
         }
@@ -977,6 +978,7 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
     /// (unless they are switched off), a burst of confetti, the guests jump, and the new year's number in sparks.
     /// With the sound on, twelve strokes of a bell first, and the tune after them.
     private func midnight() {
+        guard cfg.canGreet(JuleClock.parts(newYearAt).year) else { return }
         rememberGreeting(JuleClock.parts(newYearAt).year)
         ErrorLog.debug("midnight: \(JuleClock.parts(newYearAt).year)")
         midnightUntil = time + 60
@@ -1333,15 +1335,6 @@ final class Controller: NSObject, NSMenuDelegate, UNUserNotificationCenterDelega
             plow.cooldown = 30
             ErrorLog.debug("plow done")
         }
-    }
-
-    /// A few minutes after the children have finished their snowman on `o`, the plow comes by and runs it down.
-    /// (If it cannot come now, the children ask again a minute later.)
-    func plowWanted(by o: ScreenOverlay) {
-        guard cfg.plow && cfg.snowman && theme.childrenBuild && !plow.active else { return }
-        // while the screens are paused for the camera only the camera picture is plowed (the others are hidden)
-        if o.isVirtual != screensPausedForCamera { return }
-        startPlow(from: o)
     }
 
     func sendPlowAfter(_ seconds: Double) { plowAt = time + (seconds > 0 ? seconds : 0) }

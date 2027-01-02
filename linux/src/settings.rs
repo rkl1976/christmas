@@ -126,6 +126,11 @@ pub fn file_path() -> PathBuf {
 }
 
 impl Settings {
+    pub fn can_greet(&self, year: i32) -> bool {
+        { use chrono::Datelike; self.greeting_year < year && self.first_run.is_some_and(|first| first.year() < year ||
+            (first.year() == year && first.ordinal() == 1)) }
+    }
+
     // Keep a manual choice until the next seasonal boundary.
     pub fn check_season(&mut self) -> bool {
         self.apply_season(crate::clock::today(), crate::clock::seconds_of_day())
@@ -141,7 +146,8 @@ impl Settings {
             1 | 2 => year + 6,
             _ => 0,
         };
-        if self.season == season { return false; }
+        let rank = |n: i32| if n % 100 == 6 { n - 7 } else { n };
+        if season == 0 || rank(self.season) >= rank(season) { return false; }
         self.season = season;
         if season != 0 && matches!(self.theme, 0 | 4 | 6) {
             self.theme = season % 100;
@@ -352,6 +358,25 @@ mod tests {
     #[test]
     fn empty_file_gives_defaults() {
         assert_eq!(Settings::parse(""), Settings::default());
+    }
+
+    #[test]
+    fn annual_events_survive_restart_and_clock_rollback() {
+        let mut cfg = Settings::default();
+        let date = |day| NaiveDate::from_ymd_opt(2027, 1, day).unwrap();
+        cfg.first_run = Some(date(2));
+        assert!(!cfg.can_greet(2027));
+        cfg.first_run = Some(date(1));
+        assert!(cfg.can_greet(2027));
+        cfg.greeting_year = 2027;
+        cfg.apply_season(date(1), 3600.0);
+        cfg.theme = 4;
+        let mut restored = Settings::parse(&cfg.to_ini());
+        assert!(!restored.can_greet(2027));
+        assert!(restored.can_greet(2028));
+        assert!(!restored.apply_season(date(1), 0.0));
+        assert!(!restored.apply_season(date(3), 0.0));
+        assert_eq!(restored.theme, 4);
     }
 
     #[test]

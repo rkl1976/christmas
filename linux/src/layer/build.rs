@@ -13,7 +13,6 @@ use std::f64::consts::PI;
 use cairo::{Context, LineCap};
 
 use super::draw::*;
-use super::plow::PlowBit;
 use super::{heap_at, snowman, Layer, SceneState, HEAP_STEP};
 use crate::snowman_build::{Ball, Kid, Pose, HEAD_R, HEAD_Y, MIDDLE_Y, PLAY_HALF_WIDTH};
 
@@ -65,27 +64,6 @@ impl Layer {
         self.ground_y - heap_at(&self.heap, x.clamp(0.0, self.w as f32 - 1.0)) + 2.0 * self.s
     }
 
-    /// The plow's blade has reached the snowman (this frame): it flies apart in chunks of snow.
-    pub(super) fn update_build(&mut self, st: &SceneState) {
-        let Some(b) = st.build.filter(|b| self.primary && !b.run_down.is_empty()) else { return };
-        let s = self.s;
-        let dir = st.plow.map_or(1.0, |p| p.dir);
-        for &(x, y, r) in &b.run_down {
-            let bx = x * s;
-            let by = self.build_ground(bx) - y * s;
-            for _ in 0..4 + (r * 1.6) as i32 {
-                let rg = &mut self.rng;
-                self.plow_bits.push(PlowBit::chunk(
-                    bx + (rg.f() - 0.5) * r * s,
-                    by + (rg.f() - 0.5) * r * s,
-                    dir * (60.0 + rg.f() * 150.0) * s,
-                    -(70.0 + rg.f() * 170.0) * s,
-                    (1.5 + rg.f() * 3.0) * s,
-                ));
-            }
-        }
-    }
-
     pub(super) fn draw_build(&mut self, st: &SceneState) {
         let Some(b) = st.build.filter(|_| self.primary) else { return };
         let s = self.s;
@@ -101,7 +79,9 @@ impl Layer {
             let r = ball.r;
             boxes.push((bx - (r + 2.0) * s, by - (r + 2.0) * s, (2.0 * r + 4.0) * s, (2.0 * r + 6.0) * s));
         }
-        if b.dressed > 0 {
+        if b.melt() > 0.0 {
+            boxes.push((sx - 40.0*s, gy - 76.0*s, 80.0*s, 90.0*s));
+        } else if b.dressed > 0 {
             boxes.push((sx - 30.0 * s, gy - 74.0 * s, 60.0 * s, 78.0 * s));
         }
         for k in &b.kids {
@@ -146,12 +126,16 @@ impl Layer {
         cr.close_path();
         cr.clip();
 
-        for ball in b.balls.iter().filter(|ball| ball.present) {
-            let bx = ball.x * s;
-            build_ball(cr, ball, bx as f64, (self.build_ground(bx) - ball.y * s) as f64, s as f64);
-        }
-        if b.dressed > 0 {
-            snowman_dress(cr, b.dressed, sx as f64, gy as f64, s as f64);
+        if b.melt() > 0.0 {
+            draw_thaw(cr, b, sx as f64, gy as f64, s as f64);
+        } else {
+            for ball in b.balls.iter().filter(|ball| ball.present) {
+                let bx = ball.x * s;
+                build_ball(cr, ball, bx as f64, (self.build_ground(bx) - ball.y * s) as f64, s as f64);
+            }
+            if b.dressed > 0 {
+                snowman_dress(cr, b.dressed, sx as f64, gy as f64, s as f64);
+            }
         }
         for k in &b.kids {
             let x = k.x * s;
@@ -186,6 +170,43 @@ impl Layer {
 
 /// One of the snowman's balls where it is now, with two lumps in the snow that turn with it, so it can be seen
 /// rolling.
+fn draw_thaw(cr: &Context, b: &crate::snowman_build::SnowmanBuild, x: f64, y: f64, s: f64) {
+    let t = b.melt() as f64;
+    let base = (1.0 - t*t / 0.75).max(0.0);
+    let top = (1.0 - t*t / 0.61).max(0.0);
+    let drain = ((t - 0.86) / 0.14).max(0.0);
+    let pool = (t*1.6).min(1.0) * (1.0 - drain*drain);
+    let saved = cr.matrix();
+    cr.translate(x, y + (drain*drain*12.0 - 5.0)*s);
+    cr.scale(s*pool, s*pool);
+    let blue = (190,62,149,211);
+    let ice = (206,150,223,251);
+    let glint = (226,239,253,255);
+    fill_ellipse(cr, blue, -29.0, -4.0, 56.0, 9.0);
+    fill_ellipse(cr, blue, 14.0, -2.0, 20.0, 6.0);
+    fill_ellipse(cr, ice, -27.0, -4.0, 50.0, 7.0);
+    fill_ellipse(cr, ice, -35.0, -1.0, 16.0, 5.0);
+    fill_ellipse(cr, glint, -24.0, -2.0, 12.0, 1.3);
+    fill_ellipse(cr, glint, 13.0, 0.0, 7.0, 1.0);
+    cr.set_matrix(saved);
+    if base > 0.002 {
+        cr.translate(x, y - 4.0*s*t);
+        cr.scale(1.0 + t*0.55, base);
+        build_ball(cr, &b.balls[0], 0.0, -14.0*s, s);
+        cr.set_matrix(saved);
+    }
+    if top <= 0.002 { return; }
+    cr.translate(x + 5.0*t*s, y - (4.0*t + 25.0*base)*s);
+    cr.scale(top.sqrt(), top);
+    for ball in &b.balls[1..] {
+        build_ball(cr, ball, 0.0, (25.0 - ball.y as f64)*s, s);
+    }
+    snowman_dress(cr, b.dressed, 0.0, 25.0*s, s);
+    cr.set_matrix(saved);
+    let drop = (t*45.0).fract();
+    fill_ellipse(cr, (220,95,188,240), x-11.0*s, y-(6.0+23.0*base*(1.0-drop*drop))*s, 2.0*s, (2.0+drop)*s);
+}
+
 fn build_ball(cr: &Context, ball: &Ball, bx: f64, by: f64, s: f64) {
     let saved = cr.matrix();
     cr.translate(bx, by);

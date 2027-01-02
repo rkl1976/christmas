@@ -26,6 +26,11 @@ namespace JuleHygge
         public bool WindowLights = false;
         public int FrameRate = 20;         // frames/s while the scene is calm: 12, 20, 30 or 60 (same default as macOS)
         public int Season, GreetingYear;
+
+        internal bool CanGreet(int year)
+        {
+            return GreetingYear < year && FirstRun != DateTime.MinValue && FirstRun.Date <= new DateTime(year, 1, 1);
+        }
         public int Theme = 0;              // 0 = jul, 1 = efterår, 2 = de dødes dag, 3 = halloween, 4 = nytår, 5 = karneval (as macOS; see Controller.Autumn, Muertos, Halloween, Nytaar and Karneval)
         public double OfrendaSeconds = 0;  // how long the ofrenda (De dødes dag) has been built on: a step for every hour the app runs
         public bool Kite = true;           // autumn's kite over the primary screen

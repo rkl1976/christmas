@@ -28,53 +28,14 @@ namespace JuleHygge
             return groundY - HeapAt(Math.Max(0, Math.Min(W - 1, x))) + 2 * S;
         }
 
-        float lastBlade = float.NaN;
 
         void UpdateBuild(float dt)
         {
             var b = c.Build;
             bool plowHere = plowActive;
             foreach (var k in b.Kids) k.Waving = plowHere && Math.Abs(k.X * S - plowX) < 170 * S;
-            float blade = plowHere ? plowX + plowDir * 72 * S * PlowScale : float.NaN;
-            // Only where the blade arrives this frame: a snowman begun behind the plow, after it has passed, stays.
-            if (plowHere && b.HasSnow && !float.IsNaN(lastBlade))
-            {
-                foreach (var ball in b.Balls)
-                {
-                    if (!ball.Present) continue;
-                    float near = ball.X * S - plowDir * ball.R * S;   // the ball's side facing the plow
-                    if ((blade - near) * plowDir >= 0 && (lastBlade - near) * plowDir < 0) { RunDownSnowman(); break; }
-                }
-            }
-            lastBlade = blade;
             b.Update(dt, W / S);
             if (b.JustFinished) c.SnowmanCelebrate();
-        }
-
-        // The plow's blade has reached the snowman: it flies apart in chunks of snow, into the pile before the blade.
-        void RunDownSnowman()
-        {
-            var b = c.Build;
-            foreach (var ball in b.Balls)
-            {
-                if (!ball.Present) continue;
-                float bx = ball.X * S, by = BuildGround(bx) - ball.Y * S;
-                int n = 4 + (int)(ball.R * 1.6f);
-                for (int i = 0; i < n; i++)
-                {
-                    var p = new PlowBit();
-                    p.X = bx + (Rnd() - 0.5f) * ball.R * S;
-                    p.Y = by + (Rnd() - 0.5f) * ball.R * S;
-                    p.VX = plowDir * (60 + Rnd() * 150) * S;
-                    p.VY = -(70 + Rnd() * 170) * S;
-                    p.Max = p.Life = 2f;
-                    p.Size = (1.5f + Rnd() * 3f) * S;
-                    plowBits.Add(p);
-                }
-                c.Plow.Pushed += ball.R * ball.R * 2 * S;
-            }
-            ErrorLog.Debug("snowman: run down by the plow at x=" + (int)b.SiteX + " (" + (int)b.T + " s into the build)");
-            b.RunOver();
         }
 
         void DrawBuild()
@@ -83,6 +44,9 @@ namespace JuleHygge
             float sx = b.SiteX * S, gy = BuildGround(sx);
             SnowmanPos = new PointF(ScreenBounds.X + sx, ScreenBounds.Y + gy);
 
+            if (b.Melt > 0) DrawThaw(b, sx, gy);
+            else
+            {
             if (b.Bottom.Present)
                 using (var shadow = new SolidBrush(Color.FromArgb(50, 60, 80, 110)))
                 {
@@ -91,8 +55,54 @@ namespace JuleHygge
                 }
             foreach (var ball in b.Balls) if (ball.Present) DrawBuildBall(ball);
             if (b.Dressed > 0) DrawSnowmanDress(b.Dressed, sx, gy);
+            }
             foreach (var k in b.Kids) DrawKid(k);
             DrawSnowballs(b);
+        }
+
+        // The torso settles onto the widening base. The last eight seconds drain the puddle.
+        void DrawThaw(SnowmanBuild b, float x, float y)
+        {
+            Mark(x - 40*S, y - 76*S, 80*S, 90*S);
+            float t = b.Melt, baseH = Math.Max(0, 1 - t*t / 0.75f);
+            float top = Math.Max(0, 1 - t*t / 0.61f), drain = Math.Max(0, (t - 0.86f) / 0.14f);
+            float pool = Math.Min(1, t*1.6f) * (1 - drain*drain);
+            var st = g.Save();
+            g.TranslateTransform(x, y + (drain*drain*12 - 5)*S);
+            g.ScaleTransform(S*pool, S*pool);
+            using (var blue = new SolidBrush(Color.FromArgb(190, 62, 149, 211)))
+            using (var ice = new SolidBrush(Color.FromArgb(206, 150, 223, 251)))
+            using (var glint = new SolidBrush(Color.FromArgb(226, 239, 253, 255)))
+            {
+                g.FillEllipse(blue, -29, -4, 56, 9);
+                g.FillEllipse(blue, 14, -2, 20, 6);
+                g.FillEllipse(ice, -27, -4, 50, 7);
+                g.FillEllipse(ice, -35, -1, 16, 5);
+                g.FillEllipse(glint, -24, -2, 12, 1.3f);
+                g.FillEllipse(glint, 13, 0, 7, 1);
+            }
+            g.Restore(st);
+            if (baseH > 0.002f)
+            {
+                st = g.Save();
+                g.TranslateTransform(x, y - 4*S*t);
+                g.ScaleTransform(1 + t*0.55f, baseH);
+                g.TranslateTransform(-x, -y);
+                DrawBuildBall(b.Bottom);
+                g.Restore(st);
+            }
+            if (top <= 0.002f) return;
+            st = g.Save();
+            g.TranslateTransform(x + 5*t*S, y - (4*t + 25*baseH)*S);
+            g.ScaleTransform((float)Math.Sqrt(top), top);
+            g.TranslateTransform(-x, 25*S - y);
+            DrawBuildBall(b.Middle);
+            DrawBuildBall(b.Head);
+            DrawSnowmanDress(b.Dressed, x, y);
+            g.Restore(st);
+            float drop = (t*45)%1;
+            using (var water = new SolidBrush(Color.FromArgb(220, 95, 188, 240)))
+                g.FillEllipse(water, x - 11*S, y - (6 + 23*baseH*(1-drop*drop))*S, 2*S, (2+drop)*S);
         }
 
         void DrawBuildBall(SnowmanBuild.Ball ball)

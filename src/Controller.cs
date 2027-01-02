@@ -426,7 +426,11 @@ namespace JuleHygge
         void CheckSeason(bool startup)
         {
             int season = SeasonAt(ClockNow);
-            if (season == Cfg.Season) return;
+            // Do not replay a boundary after sleep, a time-zone change or a clock rollback.
+            // January (theme 6) precedes December (themes 0 and 4) in the same year.
+            int previous = Cfg.Season;
+            if (season == 0 || (season % 100 == 6 ? season - 7 : season) <=
+                (previous % 100 == 6 ? previous - 7 : previous)) return;
             Cfg.Season = season;
             int next = season % 100;
             bool change = season != 0 && (Christmas || Nytaar) && Cfg.Theme != next;
@@ -731,12 +735,6 @@ namespace JuleHygge
 
         void UpdatePlow(float dt)
         {
-            // a few minutes after the children have finished their snowman, the plow comes by and runs it down
-            if (Build.WantsPlow)
-            {
-                Build.WantsPlow = false;
-                if (Cfg.Plow && Cfg.Snowman && Christmas && !Plow.Active) SendPlow();
-            }
             if (!Plow.Active)
             {
                 Plow.Cooldown -= dt;
@@ -1338,7 +1336,7 @@ namespace JuleHygge
             if (greetingTime < greetingCheck || greetingTime < greetingDue) return;
             greetingCheck = greetingTime + 1;
             DateTime now = ClockNow;
-            if (now.Month != 1 || now.Day > 7 || Cfg.GreetingYear >= now.Year)
+            if (now.Month != 1 || now.Day > 7 || !Cfg.CanGreet(now.Year))
             {
                 greetingDue = -1;
                 return;
@@ -1372,7 +1370,7 @@ namespace JuleHygge
                 countedSecond = second;
                 CountDown(second);
             }
-            if (running && lastLeft > 0 && left <= 0) Midnight();
+            if (running && lastLeft > 0 && left <= 0 && Cfg.CanGreet(newYearAt.Year)) Midnight();
             lastLeft = left;
 
             if (Time >= midnightUntil) return;

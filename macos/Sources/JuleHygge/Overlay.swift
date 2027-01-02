@@ -479,7 +479,6 @@ final class ScreenOverlay {
     var kidFrames: [Int: CGImage] = [:]
     var snowballPool: DotPool!
     /// Where the plow's blade was in the last frame (nan = no plow here): the snowman is run down where it arrives.
-    var lastBlade = F.nan
     /// The camera's scene has its own children and snowman; on the real screens the story lives in the Controller.
     private lazy var ownBuild = SnowmanBuild()
     var build: SnowmanBuild { isVirtual ? ownBuild : c.build }

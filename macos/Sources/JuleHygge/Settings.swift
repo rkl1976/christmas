@@ -9,6 +9,12 @@ final class Settings {
         sound = false, plowSound = false   // lyd er slået fra, indtil man selv slår den til
     var season = 0
     var greetingYear = 0
+
+    func canGreet(_ year: Int) -> Bool {
+        guard greetingYear < year, let firstRun else { return false }
+        let first = JuleClock.parts(firstRun)
+        return first.year < year || (first.year == year && first.month == 1 && first.day == 1)
+    }
     var theme = 0              // 0 = jul, 1 = efterår, 2 = de dødes dag (Theme)
     var kite = true            // efterårets drage
     var cameraHalloween = 1    // Halloween i kameraet: 0 = ingen udklædning, 1 = heksehat, 2 = græskarhoved

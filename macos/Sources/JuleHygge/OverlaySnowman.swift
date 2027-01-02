@@ -32,41 +32,8 @@ extension ScreenOverlay {
         let b = build
         let plowHere = plowActive
         for k in b.kids { k.waving = plowHere && abs(k.x * S - plowX) < 170 * S }
-        let blade = plowHere ? plowX + plowDir * 72 * S * plowScale : F.nan
-        // Only where the blade arrives this frame: a snowman begun behind the plow, after it has passed, stays.
-        if plowHere && b.hasSnow && !lastBlade.isNaN {
-            for ball in b.balls where ball.present {
-                let near = ball.x * S - plowDir * ball.r * S   // the ball's side facing the plow
-                if (blade - near) * plowDir >= 0 && (lastBlade - near) * plowDir < 0 { runDownSnowman(); break }
-            }
-        }
-        lastBlade = blade
         b.update(dt, W / S)
         if b.justFinished { c.snowmanCelebrate(on: self) }
-        // a few minutes after the children have finished their snowman, the plow comes by and runs it down
-        if b.wantsPlow { b.wantsPlow = false; c.plowWanted(by: self) }
-    }
-
-    /// The plow's blade has reached the snowman: it flies apart in chunks of snow, into the pile before the blade.
-    private func runDownSnowman() {
-        let b = build
-        for ball in b.balls where ball.present {
-            let bx = ball.x * S, by = buildGround(bx) - ball.y * S
-            let n = 4 + Int(ball.r * 1.6)
-            for _ in 0..<n {
-                let p = PlowBit()
-                p.x = bx + (R() - 0.5) * ball.r * S
-                p.y = by + (R() - 0.5) * ball.r * S
-                p.vx = plowDir * (60 + R() * 150) * S
-                p.vy = -(70 + R() * 170) * S
-                p.max = 2; p.life = 2
-                p.size = (1.5 + R() * 3) * S
-                plowBits.append(p)
-            }
-            c.plow.pushed += ball.r * ball.r * 2 * S
-        }
-        ErrorLog.debug("snowman: run down by the plow at x=\(Int(b.siteX)) (\(Int(b.t)) s into the build)")
-        b.runOver()
     }
 
     func hideBuild() {
@@ -95,6 +62,10 @@ extension ScreenOverlay {
             r = r.union(CGRect(x: bx - rr * 1.1, y: buildGround(bx) - 2 * S, width: rr * 2.2, height: 4 * S))
         }
         if b.dressed > 0 { r = r.union(CGRect(x: sx - 30 * S, y: gy - 72 * S, width: 60 * S, height: 74 * S)); key += " \(Int(gy * 2))" }
+        if b.melt > 0 {
+            r = CGRect(x:sx - 40*S, y:gy - 76*S, width:80*S, height:90*S)
+            key += " melt-\(Int(b.melt * 600))"
+        }
         if r.isNull { snowmanSprite.hide(); snowmanKey = "" } else {
             r = r.integral
             key += " \(Int(r.minX)) \(Int(r.minY)) \(Int(r.width)) \(Int(r.height))"
@@ -110,12 +81,51 @@ extension ScreenOverlay {
     func drawBuild(_ g: CGContext) {
         let b = build
         let sx = b.siteX * S, gy = buildGround(sx)
+        if b.melt > 0 { drawThaw(g, b, sx, gy); return }
         if b.bottom.present {
             let bx = b.bottom.x * S, r = b.bottom.r * S
             g.fillEllipse(C(60, 80, 110, 50), bx - r * 1.1, buildGround(bx) - 2 * S, r * 2.2, 4 * S)
         }
         for ball in b.balls where ball.present { drawBuildBall(g, ball) }
         if b.dressed > 0 { drawSnowmanDress(g, b.dressed, sx, gy) }
+    }
+
+    private func drawThaw(_ g: CGContext, _ b: SnowmanBuild, _ x: F, _ y: F) {
+        let t = b.melt, baseH = max(0, 1 - t*t / 0.75)
+        let top = max(0, 1 - t*t / 0.61), drain = max(0, (t - 0.86) / 0.14)
+        let pool = min(1, t*1.6) * (1 - drain*drain)
+        g.saveGState()
+        g.translateBy(x:x, y:y + (drain*drain*12 - 5)*S)
+        g.scaleBy(x:S*pool, y:S*pool)
+        let blue = C(62,149,211,190), ice = C(150,223,251,206), glint = C(239,253,255,226)
+        g.fillEllipse(blue, -29, -4, 56, 9)
+        g.fillEllipse(blue, 14, -2, 20, 6)
+        g.fillEllipse(ice, -27, -4, 50, 7)
+        g.fillEllipse(ice, -35, -1, 16, 5)
+        g.fillEllipse(glint, -24, -2, 12, 1.3)
+        g.fillEllipse(glint, 13, 0, 7, 1)
+        g.restoreGState()
+        if baseH > 0.002 {
+            g.saveGState()
+            g.translateBy(x:x, y:y - 4*S*t)
+            g.scaleBy(x:1 + t*0.55, y:baseH)
+            g.translateBy(x:-x, y:-y)
+            drawBuildBall(g, b.bottom)
+            g.restoreGState()
+        }
+        guard top > 0.002 else { return }
+        g.saveGState()
+        let rise: F = (4*t + 25*baseH)*S
+        g.translateBy(x:x + 5*t*S, y:y - rise)
+        g.scaleBy(x:sqrt(top), y:top)
+        g.translateBy(x:-x, y:25*S - y)
+        drawBuildBall(g, b.middle)
+        drawBuildBall(g, b.head)
+        drawSnowmanDress(g, b.dressed, x, y)
+        g.restoreGState()
+        let drop = (t*45).truncatingRemainder(dividingBy:1)
+        let height: F = 6 + 23*baseH*(1-drop*drop)
+        g.fillEllipse(C(95,188,240,220), x - 11*S, y - height*S, 2*S, (2+drop)*S)
     }
 
     private func drawBuildBall(_ g: CGContext, _ ball: SnowmanBuild.Ball) {

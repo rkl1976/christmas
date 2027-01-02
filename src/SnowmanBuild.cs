@@ -50,15 +50,15 @@ namespace JuleHygge
         public int Dressed;           // how many of the Items are on
         public int State;             // 0 walking to the place, 1 building, 2 finished, 3 run down
         public float T;               // seconds into the build
-        public bool WantsPlow;        // the Controller sends the plow (and clears this)
+        public float Melt { get { return State == Finished ? stateTimer / 60f : 0; } }
         public bool JustFinished;     // true for the one update in which the snowman was finished
 
-        const int Walking = 0, Building = 1, Finished = 2, RunDown = 3;
+        const int Walking = 0, Building = 1, Finished = 2, Melted = 3;
         const float Gravity = 110;
         readonly Random rnd = new Random();
         readonly float speed = 1;
         bool started;
-        float clock, plowAt = -1, stateTimer, throwTimer, wanderTimer;
+        float stateTimer, throwTimer, wanderTimer;
         int nextThrower;
 
         public SnowmanBuild()
@@ -94,7 +94,6 @@ namespace JuleHygge
         public void Update(float dt, float widthU)
         {
             dt *= speed;
-            clock += dt;
             JustFinished = false;
             float lo = PlayHalfWidth + 40, hi = Math.Max(lo, widthU - PlayHalfWidth - 40);
             if (!started)
@@ -135,16 +134,13 @@ namespace JuleHygge
                         stateTimer = 0;
                         throwTimer = 3;
                         JustFinished = true;
-                        plowAt = clock + 120 + R() * 120;
-                        ErrorLog.Debug("snowman: finished, the plow comes in " + (int)(plowAt - clock) + " s");
                     }
                     break;
                 case Finished:
                     stateTimer += dt;
-                    // If the plow cannot come now (already out, or switched off), ask again a minute later.
-                    if (plowAt >= 0 && clock >= plowAt) { WantsPlow = true; plowAt = clock + 60; }
+                    if (stateTimer >= 60) FinishMelt();
                     break;
-                case RunDown:
+                case Melted:
                     stateTimer -= dt;
                     bool waving = false;
                     foreach (var k in Kids) if (k.Waving) waving = true;
@@ -158,13 +154,10 @@ namespace JuleHygge
             UpdateSnowballs(dt);
         }
 
-        // The plow has reached the snowman: it is gone, and the children start again elsewhere after a while.
-        public void RunOver()
+        void FinishMelt()
         {
-            State = RunDown;
+            State = Melted;
             stateTimer = 5;
-            plowAt = -1;
-            WantsPlow = false;
             Snowballs.Clear();
             foreach (var b in Balls) b.Present = false;
             Dressed = 0;

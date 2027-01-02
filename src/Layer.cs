@@ -171,6 +171,7 @@ namespace JuleHygge
         {
             FreeSurface();
             DisposeKept();
+            if (thawFrame != null) { thawFrame.Dispose(); thawFrame = null; }
             foreach (var frame in skiFrames) if (frame != null) frame.Dispose();
             if (pileBmp != null) { pileBmp.Dispose(); pileBmp = null; }
             DisposeAutumn();

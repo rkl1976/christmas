@@ -171,40 +171,182 @@ impl Layer {
 /// One of the snowman's balls where it is now, with two lumps in the snow that turn with it, so it can be seen
 /// rolling.
 fn draw_thaw(cr: &Context, b: &crate::snowman_build::SnowmanBuild, x: f64, y: f64, s: f64) {
-    let t = b.melt() as f64;
-    let base = (1.0 - t*t / 0.75).max(0.0);
-    let top = (1.0 - t*t / 0.61).max(0.0);
-    let drain = ((t - 0.86) / 0.14).max(0.0);
-    let pool = (t*1.6).min(1.0) * (1.0 - drain*drain);
     let saved = cr.matrix();
-    cr.translate(x, y + (drain*drain*12.0 - 5.0)*s);
-    cr.scale(s*pool, s*pool);
-    let blue = (190,62,149,211);
-    let ice = (206,150,223,251);
-    let glint = (226,239,253,255);
-    fill_ellipse(cr, blue, -29.0, -4.0, 56.0, 9.0);
-    fill_ellipse(cr, blue, 14.0, -2.0, 20.0, 6.0);
-    fill_ellipse(cr, ice, -27.0, -4.0, 50.0, 7.0);
-    fill_ellipse(cr, ice, -35.0, -1.0, 16.0, 5.0);
-    fill_ellipse(cr, glint, -24.0, -2.0, 12.0, 1.3);
-    fill_ellipse(cr, glint, 13.0, 0.0, 7.0, 1.0);
-    cr.set_matrix(saved);
-    if base > 0.002 {
-        cr.translate(x, y - 4.0*s*t);
-        cr.scale(1.0 + t*0.55, base);
-        build_ball(cr, &b.balls[0], 0.0, -14.0*s, s);
-        cr.set_matrix(saved);
+    cr.translate(x, y);
+    cr.scale(s, s);
+    let elapsed = b.melt() as f64 * 60.0;
+    let mut points = Vec::with_capacity(64);
+    let ease = |a:f64,b:f64,time:f64| {
+        let u = ((time-a)/(b-a)).clamp(0.0,1.0);
+        u*u*(3.0-2.0*u)
+    };
+    let pick = |j:f64,a:f64,b:f64,c:f64| if j == 0.0 { a } else if j == 1.0 { b } else { c };
+    let oval = |color:Argb,x:f64,y:f64,rx:f64,ry:f64| {
+        if rx > 0.0 && ry > 0.0 { fill_ellipse(cr,color,x-rx,y-ry,2.0*rx,2.0*ry); }
+    };
+
+    // All coordinates are relative to the snow line. The three masses lose volume at different rates.
+    let t: f64 = elapsed;
+    let wash: f64 = ease(51.0,60.0,t);
+    let low: f64 = 1.0 - ease(6.0,54.0,t);
+    let mid: f64 = 1.0 - ease(4.0,43.0,t);
+    let head: f64 = 1.0 - ease(2.0,31.0,t);
+    let lean: f64 = ease(7.0,21.0,t);
+    let fall: f64 = ease(19.0,20.2,t);
+    let root: f64 = -3.0 - 11.0 * low;
+    let chest: f64 = root - 10.0 * low - 11.0 * mid;
+    let face: f64 = chest - 9.0 * mid - 6.0 * head + 2.0 * lean;
+    let fx: f64 = 4.0 * lean + 11.0 * fall;
+    let fy: f64 = face + (-6.0 - face) * fall + 4.0 * wash;
+    let pool: f64 = ease(0.0,40.0,t) * (1.0 - wash);
+    let river: f64 = 9.0 * wash * wash;
+    let edge: f64 = -5.0 + river;
+
+    // Scalloped shoreline, darker contact edge, shallow glints.
+    if pool > 0.001 {
+        let width: f64 = 32.0 * f64::sqrt(pool);
+        for index_j in 0..3 {
+            let j: f64 = index_j as f64;
+            let inset: f64 = 1.0 - j * 0.09;
+            points.clear();
+            for index_i in 0..64 {
+                let i: f64 = index_i as f64;
+                let a: f64 = i * 0.09817477;
+                let ripple: f64 = 1.0 + 0.083 * f64::sin(5.0 * a + t * 0.24) + 0.052 * f64::sin(9.0 * a - t * 0.15) + 0.045 * f64::cos(13.0 * a);
+                points.push((width * inset * ripple * f64::cos(a) + wash * 5.0, edge + 4.0 * pool * inset * ripple * f64::sin(a) - j * 0.35));
+            }
+            fill_polygon(cr, [(160, 40, 88, 123), (224, 105, 173, 207), (208, 174, 220, 233)][j as usize], &points);
+        }
+        for index_j in 0..6 {
+            let j: f64 = index_j as f64;
+            let gl: f64 = f64::sin(t * 1.6 + j * 2.0);
+            oval((202, 241, 253, 255), width * (j * 0.29 - 0.8) + wash * 5.0, edge - 1.0 + pool * 1.7 * f64::sin(j * 4.0 + t * 0.7), pool * (1.9 + gl), 0.34);
+        }
+        for index_j in 0..3 {
+            let j: f64 = index_j as f64;
+            let slip: f64 = ease(47.0 + j * 2.0,56.0 + j * 1.8,t);
+            let bead: f64 = ease(16.0 + j * 4.0,35.0,t) * (1.0 - slip);
+            oval((228, 138, 197, 221), (j * 15.0 - 16.0) + 3.0 * slip, -4.0 + 8.0 * slip, bead * 2.0, bead * 0.9);
+        }
     }
-    if top <= 0.002 { return; }
-    cr.translate(x + 5.0*t*s, y - (4.0*t + 25.0*base)*s);
-    cr.scale(top.sqrt(), top);
-    for ball in &b.balls[1..] {
-        build_ball(cr, ball, 0.0, (25.0 - ball.y as f64)*s, s);
+
+    // The branches pivot, then drop separately under gravity.
+    for index_j in 0..2 {
+        let j: f64 = index_j as f64;
+        let side: f64 = 2.0 * j - 1.0;
+        let slip: f64 = ease(14.0 + j * 6.0,26.0 + j * 6.0,t);
+        let detach: f64 = ease(28.0 + j * 4.0,29.0 + j * 4.0,t);
+        let angle: f64 = -0.57 + 1.24 * slip - 0.61 * detach;
+        let ax: f64 = side * (8.0 + 3.0 * slip);
+        let ay: f64 = chest - 3.0 + (-3.0 - chest) * detach + 7.0 * ease(38.0 + j * 2.0,48.0 + j * 2.0,t);
+        let tip: f64 = f64::min(-3.0 + 10.0 * detach,ay + 16.0 * f64::sin(angle));
+        line(cr, (255, 103, 66, 45), 1.65, LineCap::Round, ax, ay, ax + side * 14.0 * f64::cos(angle), tip);
+        line(cr, (255, 143, 104, 74), 0.65, LineCap::Round, ax, ay - 0.4, ax + side * 14.0 * f64::cos(angle), tip - 0.4);
+        line(cr, (255, 103, 66, 45), 1.25, LineCap::Round, ax + side * 9.0 * f64::cos(angle), (ay + 2.0 * tip)/3.0, ax + side * 12.0 * f64::cos(angle), (ay + 2.0 * tip)/3.0 - 5.0 + 4.0 * slip);
     }
-    snowman_dress(cr, b.dressed, 0.0, 25.0*s, s);
+
+    // Snow recedes along a rough contour. Highlights stay on the upper left.
+    for index_j in 0..3 {
+        let j: f64 = index_j as f64;
+        let mass: f64 = pick(j,low,mid,head);
+        let rx: f64 = pick(j,14.0,10.0,7.5) * f64::sqrt(mass) + 3.0 * f64::sin(mass * 3.14159);
+        let ry: f64 = pick(j,14.0,10.0,7.5) * mass;
+        let cx: f64 = pick(j,-2.0 * (1.0 - low),-2.0 * lean,fx);
+        let cy: f64 = pick(j,root,chest,fy);
+        if mass > 0.016 {
+            for index_k in 0..6 {
+                let k: f64 = index_k as f64;
+                let h: f64 = k * 0.111;
+                points.clear();
+                for index_i in 0..40 {
+                    let i: f64 = index_i as f64;
+                    let a: f64 = i * 0.15707963;
+                    let noise: f64 = 1.0 + (0.014 + 0.07 * (1.0 - mass)) * (f64::sin(a * 5.0 + j * 3.0) + 0.6 * f64::cos(a * 9.0 - j) + 0.5 * f64::sin(a * 13.0 + t * 0.25));
+                    points.push((cx + rx * ((1.0 - h) * noise * f64::cos(a) - h * 0.46), cy + ry * ((1.0 - h) * noise * f64::sin(a) - h * 0.68)));
+                }
+                fill_polygon(cr, [(255, 131, 158, 194), (255, 185, 205, 229), (255, 213, 227, 243), (255, 227, 237, 248), (255, 240, 246, 252), (255, 249, 252, 255)][k as usize], &points);
+            }
+            for index_k in 0..13 {
+                let k: f64 = index_k as f64;
+                let px: f64 = f64::sin(k * 4.44 + j) * 0.7;
+                let py: f64 = f64::cos(k * 8.39 + j) * 0.57;
+                oval((60, 120, 155, 181), cx + px * rx, cy + py * ry, mass * (0.39 + 0.23 * f64::sin(k)), mass * 0.42);
+            }
+        }
+    }
+
+    // Coal and carrot fall at different instants. The face never scales with the snow.
+    for index_j in 0..5 {
+        let j: f64 = index_j as f64;
+        let release: f64 = pick(f64::min(2.0,j),14.0,15.2,22.0) + j * 0.9;
+        let drop: f64 = ease(release,release + 0.85,t);
+        let sx: f64 = pick(f64::min(2.0,j),fx + 1.4,fx + 5.4,1.4 - 2.0 * lean);
+        let sy: f64 = pick(f64::min(2.0,j),fy - 2.0,fy - 2.0,chest - 4.6 + (j - 2.0) * 4.6);
+        let dx: f64 = (j - 2.0) * 6.0 + 3.0;
+        let yy: f64 = sy + (-4.0 - sy) * drop * drop + 9.0 * ease(41.0 + j,47.0 + j,t);
+        oval((255, 39, 50, 61), sx + (dx - sx) * drop, yy, 1.13, 1.06);
+        oval((176, 183, 198, 216), sx + (dx - sx) * drop - 0.34, yy - 0.45, 0.32, 0.25);
+    }
+    if t < 14.0 {
+        for index_j in 0..4 {
+            let j: f64 = index_j as f64;
+            oval((255, 36, 50, 68), fx + 0.5 + j * 1.7, fy + 3.45 + 0.72 * f64::sin(j), 0.6, 0.6);
+        }
+    }
+    let nose: f64 = ease(12.0,13.2,t);
+    let nx: f64 = fx + 3.0 + (14.0 - fx) * nose;
+    let ny: f64 = fy + 0.2 + (-4.2 - fy) * nose * nose + 10.0 * ease(39.0,46.0,t);
+    let turn: f64 = 1.5 * f64::sin(nose * 3.14159) + 0.12;
+    points.clear();
+    points.push((nx, ny - 1.3));
+    points.push((nx + 9.0 * f64::cos(turn), ny + 9.0 * f64::sin(turn)));
+    points.push((nx - 0.6, ny + 1.3));
+    fill_polygon(cr, (255, 235, 118, 35), &points);
+    line(cr, (255, 255, 189, 88), 0.6, LineCap::Round, nx, ny - 0.75, nx + 6.0 * f64::cos(turn), ny + 6.0 * f64::sin(turn) - 0.25);
+
+    // The scarf slides down the torso and folds onto the snow.
+    let scarf: f64 = ease(17.0,35.0,t);
+    let scarfY: f64 = chest + 9.0 * mid * (-1.0) + (-6.0 - chest + 9.0 * mid) * scarf + 12.0 * ease(40.0,49.0,t);
+    let scarfX: f64 = -6.0 - 8.0 * scarf;
+    line(cr, (255, 170, 33, 49), 3.8, LineCap::Round, scarfX, scarfY, scarfX + 12.0, scarfY + f64::sin(t * 0.32));
+    line(cr, (255, 223, 48, 60), 3.6, LineCap::Round, scarfX + 2.0, scarfY, scarfX + 1.0 - 8.0 * scarf, scarfY + 10.0 * (1.0 - scarf));
+    for index_j in 0..2 {
+        let j: f64 = index_j as f64;
+        line(cr, (255, 252, 242, 222), 0.9, LineCap::Round, scarfX - 6.0 * scarf, scarfY+ (5.0 + j * 2.0) * (1.0 - scarf), scarfX + 3.0 - 9.0 * scarf, scarfY + (5.0 + j * 2.0) * (1.0 - scarf) - 3.0 * scarf);
+    }
+
+    // A rigid knitted cap tips off the melting crown, bounces and settles on the left.
+    let hat: f64 = ease(9.0,11.0,t);
+    let bounce: f64 = ease(11.0,12.0,t);
+    let tilt: f64 = -0.33 * ease(1.0,9.0,t) - 1.96 * hat + 0.2 * f64::sin(bounce * 3.14159);
+    let hx: f64 = fx * (1.0 - hat) - 20.0 * hat;
+    let hy: f64 = face - 7.0 * head + (-9.0 - face + 7.0 * head) * hat * hat - 3.0 * f64::sin(bounce * 3.14159) + 17.0 * ease(38.0,51.0,t);
+    let u: f64 = f64::cos(tilt);
+    let v: f64 = f64::sin(tilt);
+    points.clear();
+    for index_i in 0..21 {
+        let i: f64 = index_i as f64;
+        let a: f64 = i * 0.15707963;
+        points.push((hx + 7.0 * f64::cos(a) * u + 7.0 * f64::sin(a) * v, hy + 7.0 * f64::cos(a) * v - 7.0 * f64::sin(a) * u));
+    }
+    fill_polygon(cr, (255, 39, 135, 73), &points);
+    for index_j in 0..6 {
+        let j: f64 = index_j as f64;
+        let rib: f64 = (j - 2.5) * 2.0;
+        line(cr, (184, 92, 177, 112), 0.58, LineCap::Round, hx + rib * u, hy + rib * v, hx + rib * 0.6 * u + 5.0 * v, hy + rib * 0.6 * v - 5.0 * u);
+    }
+    line(cr, (255, 23, 100, 60), 2.8, LineCap::Round, hx - 6.5 * u, hy - 6.5 * v, hx + 6.5 * u, hy + 6.5 * v);
+    oval((255, 246, 250, 255), hx + 7.6 * v, hy - 7.6 * u, 2.35, 2.35);
+
+    // A bead grows at the shaded edge, then accelerates toward the pool.
+    if t < 37.0 {
+        let phase: f64 = t * 0.7 - f64::floor(t * 0.7);
+        let dy: f64 = chest + 3.0;
+        let slide: f64 = ease(0.69,1.0,phase);
+        let dx: f64 = -10.0 * f64::sqrt(mid) - 2.0 * lean;
+        oval((221, 121, 191, 227), dx, dy + (-4.0 - dy) * slide * slide, 0.3 + phase * 0.8, 0.4 + phase);
+    }
     cr.set_matrix(saved);
-    let drop = (t*45.0).fract();
-    fill_ellipse(cr, (220,95,188,240), x-11.0*s, y-(6.0+23.0*base*(1.0-drop*drop))*s, 2.0*s, (2.0+drop)*s);
 }
 
 fn build_ball(cr: &Context, ball: &Ball, bx: f64, by: f64, s: f64) {

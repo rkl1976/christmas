@@ -47,62 +47,219 @@ namespace JuleHygge
             if (b.Melt > 0) DrawThaw(b, sx, gy);
             else
             {
-            if (b.Bottom.Present)
-                using (var shadow = new SolidBrush(Color.FromArgb(50, 60, 80, 110)))
-                {
-                    float bx = b.Bottom.X * S, r = b.Bottom.R * S;
-                    g.FillEllipse(shadow, bx - r * 1.1f, BuildGround(bx) - 2 * S, r * 2.2f, 4 * S);
-                }
-            foreach (var ball in b.Balls) if (ball.Present) DrawBuildBall(ball);
-            if (b.Dressed > 0) DrawSnowmanDress(b.Dressed, sx, gy);
+                if (b.Bottom.Present)
+                    using (var shadow = new SolidBrush(Color.FromArgb(50, 60, 80, 110)))
+                    {
+                        float bx = b.Bottom.X * S, r = b.Bottom.R * S;
+                        g.FillEllipse(shadow, bx - r * 1.1f, BuildGround(bx) - 2 * S, r * 2.2f, 4 * S);
+                    }
+                foreach (var ball in b.Balls) if (ball.Present) DrawBuildBall(ball);
+                if (b.Dressed > 0) DrawSnowmanDress(b.Dressed, sx, gy);
             }
             foreach (var k in b.Kids) DrawKid(k);
             DrawSnowballs(b);
         }
 
-        // The torso settles onto the widening base. The last eight seconds drain the puddle.
+        static double ThawEase(double start, double end, double time)
+        {
+            double u = Math.Min(1, Math.Max(0, (time - start) / (end - start)));
+            return u*u*(3 - 2*u);
+        }
+
+        static double ThawPick(double index, double a, double b, double c)
+        {
+            return index == 0 ? a : index == 1 ? b : c;
+        }
+
+        static void ThawOval(Graphics g, Color color, double x, double y, double rx, double ry)
+        {
+            if (rx <= 0 || ry <= 0) return;
+            using (var paint = new SolidBrush(color))
+                g.FillEllipse(paint, (float)(x-rx), (float)(y-ry), (float)(rx*2), (float)(ry*2));
+        }
+
+        static void ThawLine(Graphics g, Color color, double width, double x1, double y1, double x2, double y2)
+        {
+            using (var pen = new Pen(color, (float)width))
+            {
+                pen.StartCap = pen.EndCap = LineCap.Round;
+                g.DrawLine(pen, (float)x1, (float)y1, (float)x2, (float)y2);
+            }
+        }
+
+        Bitmap thawFrame;
+        int thawIndex = -1;
         void DrawThaw(SnowmanBuild b, float x, float y)
         {
+            int frame = (int)(b.Melt * 900);
+            if (thawFrame == null || thawIndex != frame)
+            {
+                if (thawFrame == null) thawFrame = new Bitmap(240, 270, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (var sprite = Graphics.FromImage(thawFrame))
+                {
+                    sprite.Clear(Color.Transparent);
+                    sprite.SmoothingMode = SmoothingMode.AntiAlias;
+                    sprite.TranslateTransform(120, 228);
+                    sprite.ScaleTransform(3, 3);
+                    PaintThaw(sprite, frame / 15.0);
+                }
+                thawIndex = frame;
+            }
             Mark(x - 40*S, y - 76*S, 80*S, 90*S);
-            float t = b.Melt, baseH = Math.Max(0, 1 - t*t / 0.75f);
-            float top = Math.Max(0, 1 - t*t / 0.61f), drain = Math.Max(0, (t - 0.86f) / 0.14f);
-            float pool = Math.Min(1, t*1.6f) * (1 - drain*drain);
-            var st = g.Save();
-            g.TranslateTransform(x, y + (drain*drain*12 - 5)*S);
-            g.ScaleTransform(S*pool, S*pool);
-            using (var blue = new SolidBrush(Color.FromArgb(190, 62, 149, 211)))
-            using (var ice = new SolidBrush(Color.FromArgb(206, 150, 223, 251)))
-            using (var glint = new SolidBrush(Color.FromArgb(226, 239, 253, 255)))
-            {
-                g.FillEllipse(blue, -29, -4, 56, 9);
-                g.FillEllipse(blue, 14, -2, 20, 6);
-                g.FillEllipse(ice, -27, -4, 50, 7);
-                g.FillEllipse(ice, -35, -1, 16, 5);
-                g.FillEllipse(glint, -24, -2, 12, 1.3f);
-                g.FillEllipse(glint, 13, 0, 7, 1);
+            g.DrawImage(thawFrame, x - 40*S, y - 76*S, 80*S, 90*S);
+        }
+
+        static void PaintThaw(Graphics g, double elapsed)
+        {
+            var points = new System.Collections.Generic.List<PointF>(64);
+
+            // All coordinates are relative to the snow line. The three masses lose volume at different rates.
+            double t = elapsed;
+            double wash = ThawEase(51.0,60.0,t);
+            double low = 1.0 - ThawEase(6.0,54.0,t);
+            double mid = 1.0 - ThawEase(4.0,43.0,t);
+            double head = 1.0 - ThawEase(2.0,31.0,t);
+            double lean = ThawEase(7.0,21.0,t);
+            double fall = ThawEase(19.0,20.2,t);
+            double root = -3.0 - 11.0 * low;
+            double chest = root - 10.0 * low - 11.0 * mid;
+            double face = chest - 9.0 * mid - 6.0 * head + 2.0 * lean;
+            double fx = 4.0 * lean + 11.0 * fall;
+            double fy = face + (-6.0 - face) * fall + 4.0 * wash;
+            double pool = ThawEase(0.0,40.0,t) * (1.0 - wash);
+            double river = 9.0 * wash * wash;
+            double edge = -5.0 + river;
+
+            // Scalloped shoreline, darker contact edge, shallow glints.
+            if (pool > 0.001) {
+                double width = 32.0 * Math.Sqrt(pool);
+                for (double j = 0; j < 3; j++) {
+                    double inset = 1.0 - j * 0.09;
+                    points.Clear();
+                    for (double i = 0; i < 64; i++) {
+                        double a = i * 0.09817477;
+                        double ripple = 1.0 + 0.083 * Math.Sin(5.0 * a + t * 0.24) + 0.052 * Math.Sin(9.0 * a - t * 0.15) + 0.045 * Math.Cos(13.0 * a);
+                        points.Add(new PointF((float)(width * inset * ripple * Math.Cos(a) + wash * 5.0), (float)(edge + 4.0 * pool * inset * ripple * Math.Sin(a) - j * 0.35)));
+                    }
+                    using (var paint = new SolidBrush(new[] { Color.FromArgb(160, 40, 88, 123), Color.FromArgb(224, 105, 173, 207), Color.FromArgb(208, 174, 220, 233) }[(int)j])) g.FillPolygon(paint, points.ToArray());
+                }
+                for (double j = 0; j < 6; j++) {
+                    double gl = Math.Sin(t * 1.6 + j * 2.0);
+                    ThawOval(g, Color.FromArgb(202, 241, 253, 255), width * (j * 0.29 - 0.8) + wash * 5.0, edge - 1.0 + pool * 1.7 * Math.Sin(j * 4.0 + t * 0.7), pool * (1.9 + gl), 0.34);
+                }
+                for (double j = 0; j < 3; j++) {
+                    double slip = ThawEase(47.0 + j * 2.0,56.0 + j * 1.8,t);
+                    double bead = ThawEase(16.0 + j * 4.0,35.0,t) * (1.0 - slip);
+                    ThawOval(g, Color.FromArgb(228, 138, 197, 221), (j * 15.0 - 16.0) + 3.0 * slip, -4.0 + 8.0 * slip, bead * 2.0, bead * 0.9);
+                }
             }
-            g.Restore(st);
-            if (baseH > 0.002f)
-            {
-                st = g.Save();
-                g.TranslateTransform(x, y - 4*S*t);
-                g.ScaleTransform(1 + t*0.55f, baseH);
-                g.TranslateTransform(-x, -y);
-                DrawBuildBall(b.Bottom);
-                g.Restore(st);
+
+            // The branches pivot, then drop separately under gravity.
+            for (double j = 0; j < 2; j++) {
+                double side = 2.0 * j - 1.0;
+                double slip = ThawEase(14.0 + j * 6.0,26.0 + j * 6.0,t);
+                double detach = ThawEase(28.0 + j * 4.0,29.0 + j * 4.0,t);
+                double angle = -0.57 + 1.24 * slip - 0.61 * detach;
+                double ax = side * (8.0 + 3.0 * slip);
+                double ay = chest - 3.0 + (-3.0 - chest) * detach + 7.0 * ThawEase(38.0 + j * 2.0,48.0 + j * 2.0,t);
+                double tip = Math.Min(-3.0 + 10.0 * detach,ay + 16.0 * Math.Sin(angle));
+                ThawLine(g, Color.FromArgb(255, 103, 66, 45), 1.65, ax, ay, ax + side * 14.0 * Math.Cos(angle), tip);
+                ThawLine(g, Color.FromArgb(255, 143, 104, 74), 0.65, ax, ay - 0.4, ax + side * 14.0 * Math.Cos(angle), tip - 0.4);
+                ThawLine(g, Color.FromArgb(255, 103, 66, 45), 1.25, ax + side * 9.0 * Math.Cos(angle), (ay + 2.0 * tip)/3.0, ax + side * 12.0 * Math.Cos(angle), (ay + 2.0 * tip)/3.0 - 5.0 + 4.0 * slip);
             }
-            if (top <= 0.002f) return;
-            st = g.Save();
-            g.TranslateTransform(x + 5*t*S, y - (4*t + 25*baseH)*S);
-            g.ScaleTransform((float)Math.Sqrt(top), top);
-            g.TranslateTransform(-x, 25*S - y);
-            DrawBuildBall(b.Middle);
-            DrawBuildBall(b.Head);
-            DrawSnowmanDress(b.Dressed, x, y);
-            g.Restore(st);
-            float drop = (t*45)%1;
-            using (var water = new SolidBrush(Color.FromArgb(220, 95, 188, 240)))
-                g.FillEllipse(water, x - 11*S, y - (6 + 23*baseH*(1-drop*drop))*S, 2*S, (2+drop)*S);
+
+            // Snow recedes along a rough contour. Highlights stay on the upper left.
+            for (double j = 0; j < 3; j++) {
+                double mass = ThawPick(j,low,mid,head);
+                double rx = ThawPick(j,14.0,10.0,7.5) * Math.Sqrt(mass) + 3.0 * Math.Sin(mass * 3.14159);
+                double ry = ThawPick(j,14.0,10.0,7.5) * mass;
+                double cx = ThawPick(j,-2.0 * (1.0 - low),-2.0 * lean,fx);
+                double cy = ThawPick(j,root,chest,fy);
+                if (mass > 0.016) {
+                    for (double k = 0; k < 6; k++) {
+                        double h = k * 0.111;
+                        points.Clear();
+                        for (double i = 0; i < 40; i++) {
+                            double a = i * 0.15707963;
+                            double noise = 1.0 + (0.014 + 0.07 * (1.0 - mass)) * (Math.Sin(a * 5.0 + j * 3.0) + 0.6 * Math.Cos(a * 9.0 - j) + 0.5 * Math.Sin(a * 13.0 + t * 0.25));
+                            points.Add(new PointF((float)(cx + rx * ((1.0 - h) * noise * Math.Cos(a) - h * 0.46)), (float)(cy + ry * ((1.0 - h) * noise * Math.Sin(a) - h * 0.68))));
+                        }
+                        using (var paint = new SolidBrush(new[] { Color.FromArgb(255, 131, 158, 194), Color.FromArgb(255, 185, 205, 229), Color.FromArgb(255, 213, 227, 243), Color.FromArgb(255, 227, 237, 248), Color.FromArgb(255, 240, 246, 252), Color.FromArgb(255, 249, 252, 255) }[(int)k])) g.FillPolygon(paint, points.ToArray());
+                    }
+                    for (double k = 0; k < 13; k++) {
+                        double px = Math.Sin(k * 4.44 + j) * 0.7;
+                        double py = Math.Cos(k * 8.39 + j) * 0.57;
+                        ThawOval(g, Color.FromArgb(60, 120, 155, 181), cx + px * rx, cy + py * ry, mass * (0.39 + 0.23 * Math.Sin(k)), mass * 0.42);
+                    }
+                }
+            }
+
+            // Coal and carrot fall at different instants. The face never scales with the snow.
+            for (double j = 0; j < 5; j++) {
+                double release = ThawPick(Math.Min(2.0,j),14.0,15.2,22.0) + j * 0.9;
+                double drop = ThawEase(release,release + 0.85,t);
+                double sx = ThawPick(Math.Min(2.0,j),fx + 1.4,fx + 5.4,1.4 - 2.0 * lean);
+                double sy = ThawPick(Math.Min(2.0,j),fy - 2.0,fy - 2.0,chest - 4.6 + (j - 2.0) * 4.6);
+                double dx = (j - 2.0) * 6.0 + 3.0;
+                double yy = sy + (-4.0 - sy) * drop * drop + 9.0 * ThawEase(41.0 + j,47.0 + j,t);
+                ThawOval(g, Color.FromArgb(255, 39, 50, 61), sx + (dx - sx) * drop, yy, 1.13, 1.06);
+                ThawOval(g, Color.FromArgb(176, 183, 198, 216), sx + (dx - sx) * drop - 0.34, yy - 0.45, 0.32, 0.25);
+            }
+            if (t < 14.0) {
+                for (double j = 0; j < 4; j++) {
+                    ThawOval(g, Color.FromArgb(255, 36, 50, 68), fx + 0.5 + j * 1.7, fy + 3.45 + 0.72 * Math.Sin(j), 0.6, 0.6);
+                }
+            }
+            double nose = ThawEase(12.0,13.2,t);
+            double nx = fx + 3.0 + (14.0 - fx) * nose;
+            double ny = fy + 0.2 + (-4.2 - fy) * nose * nose + 10.0 * ThawEase(39.0,46.0,t);
+            double turn = 1.5 * Math.Sin(nose * 3.14159) + 0.12;
+            points.Clear();
+            points.Add(new PointF((float)(nx), (float)(ny - 1.3)));
+            points.Add(new PointF((float)(nx + 9.0 * Math.Cos(turn)), (float)(ny + 9.0 * Math.Sin(turn))));
+            points.Add(new PointF((float)(nx - 0.6), (float)(ny + 1.3)));
+            using (var paint = new SolidBrush(Color.FromArgb(255, 235, 118, 35))) g.FillPolygon(paint, points.ToArray());
+            ThawLine(g, Color.FromArgb(255, 255, 189, 88), 0.6, nx, ny - 0.75, nx + 6.0 * Math.Cos(turn), ny + 6.0 * Math.Sin(turn) - 0.25);
+
+            // The scarf slides down the torso and folds onto the snow.
+            double scarf = ThawEase(17.0,35.0,t);
+            double scarfY = chest + 9.0 * mid * (-1.0) + (-6.0 - chest + 9.0 * mid) * scarf + 12.0 * ThawEase(40.0,49.0,t);
+            double scarfX = -6.0 - 8.0 * scarf;
+            ThawLine(g, Color.FromArgb(255, 170, 33, 49), 3.8, scarfX, scarfY, scarfX + 12.0, scarfY + Math.Sin(t * 0.32));
+            ThawLine(g, Color.FromArgb(255, 223, 48, 60), 3.6, scarfX + 2.0, scarfY, scarfX + 1.0 - 8.0 * scarf, scarfY + 10.0 * (1.0 - scarf));
+            for (double j = 0; j < 2; j++) {
+                ThawLine(g, Color.FromArgb(255, 252, 242, 222), 0.9, scarfX - 6.0 * scarf, scarfY+ (5.0 + j * 2.0) * (1.0 - scarf), scarfX + 3.0 - 9.0 * scarf, scarfY + (5.0 + j * 2.0) * (1.0 - scarf) - 3.0 * scarf);
+            }
+
+            // A rigid knitted cap tips off the melting crown, bounces and settles on the left.
+            double hat = ThawEase(9.0,11.0,t);
+            double bounce = ThawEase(11.0,12.0,t);
+            double tilt = -0.33 * ThawEase(1.0,9.0,t) - 1.96 * hat + 0.2 * Math.Sin(bounce * 3.14159);
+            double hx = fx * (1.0 - hat) - 20.0 * hat;
+            double hy = face - 7.0 * head + (-9.0 - face + 7.0 * head) * hat * hat - 3.0 * Math.Sin(bounce * 3.14159) + 17.0 * ThawEase(38.0,51.0,t);
+            double u = Math.Cos(tilt);
+            double v = Math.Sin(tilt);
+            points.Clear();
+            for (double i = 0; i < 21; i++) {
+                double a = i * 0.15707963;
+                points.Add(new PointF((float)(hx + 7.0 * Math.Cos(a) * u + 7.0 * Math.Sin(a) * v), (float)(hy + 7.0 * Math.Cos(a) * v - 7.0 * Math.Sin(a) * u)));
+            }
+            using (var paint = new SolidBrush(Color.FromArgb(255, 39, 135, 73))) g.FillPolygon(paint, points.ToArray());
+            for (double j = 0; j < 6; j++) {
+                double rib = (j - 2.5) * 2.0;
+                ThawLine(g, Color.FromArgb(184, 92, 177, 112), 0.58, hx + rib * u, hy + rib * v, hx + rib * 0.6 * u + 5.0 * v, hy + rib * 0.6 * v - 5.0 * u);
+            }
+            ThawLine(g, Color.FromArgb(255, 23, 100, 60), 2.8, hx - 6.5 * u, hy - 6.5 * v, hx + 6.5 * u, hy + 6.5 * v);
+            ThawOval(g, Color.FromArgb(255, 246, 250, 255), hx + 7.6 * v, hy - 7.6 * u, 2.35, 2.35);
+
+            // A bead grows at the shaded edge, then accelerates toward the pool.
+            if (t < 37.0) {
+                double phase = t * 0.7 - Math.Floor(t * 0.7);
+                double dy = chest + 3.0;
+                double slide = ThawEase(0.69,1.0,phase);
+                double dx = -10.0 * Math.Sqrt(mid) - 2.0 * lean;
+                ThawOval(g, Color.FromArgb(221, 121, 191, 227), dx, dy + (-4.0 - dy) * slide * slide, 0.3 + phase * 0.8, 0.4 + phase);
+            }
         }
 
         void DrawBuildBall(SnowmanBuild.Ball ball)
